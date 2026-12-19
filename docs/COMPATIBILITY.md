@@ -1,8 +1,10 @@
-# Compatibility & JSON Panel Guide
+# Compatibility Guide
 
 `TacticalMapMFD` lets third-party Nuclear Option mods add native MFD-style panels, buttons, toggles, dropdowns, and sliders without bundling custom UI shaders or breaking cockpit immersion.
 
-A reference template is included in **[`src/Compat/TemplateCompat.cs`](../src/Compat/TemplateCompat.cs)** (`Enabled = false` by default so it stays hidden in-game), sized identically to the vanilla **TGT (`TargetListSelector`)** panel. Every label in the template uses a descriptive find-and-replace name (such as `"Panel Toggle Button"`, `"Panel Title"`, and `"Section Header Label"`) and showcases every supported input type, field property, and standardized style preset.
+> **Important:** Compatibility patches in `Compat/` are **C# soft-reflection modules**, **not** codeless standalone `.json` files. The `MfdJsonForm` (`schemaVersion: 2`) renderer only describes optional declarative UI layout and string event names — reading live telemetry, toggling options, and calling another mod's methods still require C# code. For new compat modules, you can skip JSON entirely and call `MfdTheme` + `MfdJsonFormRenderer.CreatePresetButton(...)` directly from C#.
+
+A reference template is included in **[`Compat/TemplateCompat.cs`](../Compat/TemplateCompat.cs)** (`Enabled = false` by default so it stays hidden in-game), sized identically to the vanilla **TGT (`TargetListSelector`)** panel. Every label in the template uses a descriptive find-and-replace name (such as `"Panel Toggle Button"`, `"Panel Title"`, and `"Section Header Label"`) and showcases every supported control and style preset.
 
 ---
 
@@ -10,18 +12,18 @@ A reference template is included in **[`src/Compat/TemplateCompat.cs`](../src/Co
 
 - **Runtime:** BepInEx 5 (Unity 6 Mono) for Nuclear Option.
 - **No hard dependency required:** You can integrate either by:
-  1. **Soft reflection compat module** (like [`src/Compat/NoAutopilotCompat.cs`](../src/Compat/NoAutopilotCompat.cs)) checking `Chainloader.PluginInfos.ContainsKey("<target.plugin.guid>")`.
-  2. **Public API (`TacticalMapApi`)** — subscribe to `TacticalMapApi.OnFormEvent` and call `TacticalMapApi.DrawFormFromJson(json, container)`.
+  1. **Soft reflection compat module in C#** (like [`Compat/NoAutopilotCompat.cs`](../Compat/NoAutopilotCompat.cs)) checking `Chainloader.PluginInfos.ContainsKey("<target.plugin.guid>")`.
+  2. **Public API (`TacticalMapApi`)** — subscribe to `TacticalMapApi.OnFormEvent` and build controls via `MfdTheme` / `MfdJsonFormRenderer` (or optional JSON layout via `TacticalMapApi.DrawFormFromJson(json, container)`).
 - **Panel template:** New bezel panels clone a native `MFDScreen` (`PALA`) and use `MfdTheme.ApplySmoothPanelBackdrop(rectTransform)` for the frosted vertical-gradient background and subtle bevel border.
 
 ---
 
 ## 2. How Compatibility Works
 
-1. **Copy the template:** Start from [`src/Compat/TemplateCompat.cs`](../src/Compat/TemplateCompat.cs), rename the class, set `Enabled = true` (or gate it on `Chainloader.PluginInfos.ContainsKey(TargetPluginGuid)`), and replace the placeholder labels.
+1. **Copy the template:** Start from [`Compat/TemplateCompat.cs`](../Compat/TemplateCompat.cs), rename the class, set `Enabled = true` (or gate it on `Chainloader.PluginInfos.ContainsKey(TargetPluginGuid)`), and replace the placeholder labels.
 2. **Claim a free bezel slot** on `VirtualMFD` (see `MfdMapShell.InstallTemplateCompatPanel`).
-3. **Build the panel** using `MfdTheme.ApplySmoothPanelBackdrop(...)` and render controls with `MfdJsonFormRenderer.Render(container, json, onLocalEvent)`.
-4. **Listen for events** via `TacticalMapApi.OnFormEvent` (or the local callback) and apply changes to the target mod.
+3. **Build the panel** using `MfdTheme.ApplySmoothPanelBackdrop(...)` and render controls directly with `MfdJsonFormRenderer.CreatePresetButton(...)` (or optionally `MfdJsonFormRenderer.Render(container, json, onLocalEvent)`).
+4. **Wire behavior & live updates in C#** via event callbacks, soft reflection, and `LateUpdate()`.
 
 ---
 
@@ -121,5 +123,5 @@ TacticalMapApi.OnFormEvent += evt =>
 
 ## 6. Reference Implementations
 
-- **[Template Panel (`src/Compat/TemplateCompat.cs`)](../src/Compat/TemplateCompat.cs)** — Hidden reference template (`TabLabel = "TPL"`, `Enabled = false`) containing all JSON schema options, field types, and presets.
-- **[NOAutopilot Compat (`src/Compat/NoAutopilotCompat.cs`)](../src/Compat/NoAutopilotCompat.cs)** — Complete real-world integration for **[NOAutopilot](https://github.com/qwerty1423/no-autopilot-mod)** (`com.qwerty1423.NOAutopilot`), wiring live telemetry, numeric inputs, toggles, waypoint controls, and config entries into an `AP` MFD panel with zero hard DLL dependency.
+- **[Template Panel (`Compat/TemplateCompat.cs`)](../Compat/TemplateCompat.cs)** — Hidden reference template (`TabLabel = "TPL"`, `Enabled = false`) containing all JSON schema options, field types, and presets.
+- **[NOAutopilot Compat (`Compat/NoAutopilotCompat.cs`)](../Compat/NoAutopilotCompat.cs)** — Complete real-world integration for **[NOAutopilot](https://github.com/qwerty1423/no-autopilot-mod)** (`com.qwerty1423.NOAutopilot`), wiring live telemetry, numeric inputs, toggles, waypoint controls, and config entries into an `AP` MFD panel with zero hard DLL dependency.

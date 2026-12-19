@@ -63,6 +63,7 @@ namespace TacticalMapMFD
             try
             {
                 MfdMapShell.LateUpdate();
+                WpnPanel.LateUpdate();
             }
             catch (Exception ex)
             {
@@ -75,6 +76,7 @@ namespace TacticalMapMFD
             try
             {
                 RegionSelector.DrawOverlay();
+                WpnPanel.DrawHudOverlay();
                 TacticalMapApi.InvokeOverlayDraw();
             }
             catch (Exception ex)

@@ -161,9 +161,9 @@ namespace TacticalMapMFD.Compat
             var dp = clonedScreen.displayPanel.transform as RectTransform;
             if (dp == null) return;
 
-            var p = MfdTheme.Panel;
-            float panelW = (p.SizeDelta.x > 260f && p.SizeDelta.x < 600f) ? p.SizeDelta.x : 360f;
-            float panelH = 440f;
+            Vector2 tgtSize = GetTgtPanelSize();
+            float panelW = tgtSize.x;
+            float panelH = tgtSize.y;
             dp.localScale = Vector3.one;
             dp.anchorMin = new Vector2(dp.anchorMin.x, 0.5f);
             dp.anchorMax = new Vector2(dp.anchorMax.x, 0.5f);
@@ -182,12 +182,29 @@ namespace TacticalMapMFD.Compat
             // Smooth frosted vertical-gradient backdrop & subtle muted bevel border matching native panels
             MfdTheme.ApplySmoothPanelBackdrop(dp);
 
+            // Scale header, row heights, spacing, and input/button widths to fit the TGT panel cleanly
+            const float padX = 10f;
+            float innerW = panelW - padX * 2f;
+            float titleH = Mathf.Clamp(panelH * 0.06f, 20f, 26f);
+            float headerBottom = 6f + titleH + 6f;
+            float bottomPad = 8f;
+            float availH = Mathf.Max(220f, panelH - headerBottom - bottomPad);
+            float rowGap = Mathf.Clamp(availH * 0.012f, 3f, 6f);
+            float rowsTotal = availH - 10f * rowGap;
+            float rowH = Mathf.Clamp(rowsTotal / 11.33f, 20f, 30f);
+            float masterH = rowH * 1.08f;
+            float infoH = rowH * 1.25f;
+
+            float readoutW = Mathf.Clamp(innerW * 0.22f, 58f, 74f);
+            float smBtnW = Mathf.Clamp(innerW * 0.14f, 38f, 46f);
+            float ctlGap = 4f;
+
             // Header title & subtle divider
             var titleTmp = CreateText(dp, "ApTitle", title, MfdTheme.Panel.TitleText, TextAlignmentOptions.Center, MfdTheme.Ink);
             titleTmp.enableAutoSizing = true;
-            titleTmp.fontSizeMin = 10f;
-            titleTmp.fontSizeMax = 15f;
-            PlaceTop(titleTmp.rectTransform, 0f, -8f, panelW - 24f, 26f);
+            titleTmp.fontSizeMin = 9f;
+            titleTmp.fontSizeMax = Mathf.Clamp(titleH * 0.62f, 11f, 15f);
+            PlaceTop(titleTmp.rectTransform, 0f, -6f, innerW, titleH);
 
             var lineGo = new GameObject("TitleLine", typeof(RectTransform));
             lineGo.layer = dp.gameObject.layer;
@@ -195,68 +212,72 @@ namespace TacticalMapMFD.Compat
             var lineImg = lineGo.AddComponent<Image>();
             lineImg.color = MfdTheme.DividerLine;
             lineImg.raycastTarget = false;
-            PlaceTop(lineImg.rectTransform, 0f, -38f, panelW - 24f, 1f);
+            PlaceTop(lineImg.rectTransform, 0f, -(6f + titleH + 1f), innerW, 1f);
 
             // Layout container directly mirrors DrawAPWindow rows top-to-bottom
-            float innerW = panelW - 24f;
-            float y = -48f;
-            const float rowH = 29f;
-            const float rowGap = 6f;
+            float y = -headerBottom;
 
             // --- ROW 1: Altitude ([curAlt] [input] [LC] [CLR]) ---
             {
                 var row = MakeRow(dp, "Row_Alt", y, innerW, rowH);
-                _btnAltCur = MakeRowButton(row, "alt_readout", "---", "default", 0f, 74f, rowH, OnCopyAlt);
-                _inAlt = MakeInput(row, "in_alt", 78f, innerW - 78f - 96f, rowH, val => SetBuf("s_bufAlt", val));
-                _btnLc = MakeRowButton(row, "lvl_chg", "LC", "map_toggle", innerW - 92f, 44f, rowH, OnToggleLvlChg);
-                MakeRowButton(row, "alt_clear", "CLR", "reset_filter", innerW - 44f, 44f, rowH, OnClearAlt);
+                float rightW = smBtnW * 2f + ctlGap;
+                float inputW = Mathf.Max(40f, innerW - readoutW - ctlGap - rightW - ctlGap);
+                _btnAltCur = MakeRowButton(row, "alt_readout", "---", "default", 0f, readoutW, rowH, OnCopyAlt);
+                _inAlt = MakeInput(row, "in_alt", readoutW + ctlGap, inputW, rowH, val => SetBuf("s_bufAlt", val));
+                _btnLc = MakeRowButton(row, "lvl_chg", "LC", "map_toggle", innerW - rightW, smBtnW, rowH, OnToggleLvlChg);
+                MakeRowButton(row, "alt_clear", "CLR", "reset_filter", innerW - smBtnW, smBtnW, rowH, OnClearAlt);
                 y -= (rowH + rowGap);
             }
 
             // --- ROW 2: Vertical Speed ([curVS] [input] [RST]) ---
             {
                 var row = MakeRow(dp, "Row_VS", y, innerW, rowH);
-                _btnVsCur = MakeRowButton(row, "vs_readout", "---", "default", 0f, 74f, rowH, OnCopyVs);
-                _inVs = MakeInput(row, "in_vs", 78f, innerW - 78f - 50f, rowH, val => SetBuf("s_bufClimb", val));
-                MakeRowButton(row, "vs_reset", "RST", "reset_filter", innerW - 46f, 46f, rowH, OnResetVs);
+                float inputW = Mathf.Max(40f, innerW - readoutW - ctlGap - smBtnW - ctlGap);
+                _btnVsCur = MakeRowButton(row, "vs_readout", "---", "default", 0f, readoutW, rowH, OnCopyVs);
+                _inVs = MakeInput(row, "in_vs", readoutW + ctlGap, inputW, rowH, val => SetBuf("s_bufClimb", val));
+                MakeRowButton(row, "vs_reset", "RST", "reset_filter", innerW - smBtnW, smBtnW, rowH, OnResetVs);
                 y -= (rowH + rowGap);
             }
 
             // --- ROW 3: Bank Angle ([curRoll] [input] [CLR]) ---
             {
                 var row = MakeRow(dp, "Row_Roll", y, innerW, rowH);
-                _btnRollCur = MakeRowButton(row, "roll_readout", "---", "default", 0f, 74f, rowH, OnCopyRoll);
-                _inRoll = MakeInput(row, "in_roll", 78f, innerW - 78f - 50f, rowH, val => SetBuf("s_bufRoll", val));
-                MakeRowButton(row, "roll_clear", "CLR", "reset_filter", innerW - 46f, 46f, rowH, OnClearRoll);
+                float inputW = Mathf.Max(40f, innerW - readoutW - ctlGap - smBtnW - ctlGap);
+                _btnRollCur = MakeRowButton(row, "roll_readout", "---", "default", 0f, readoutW, rowH, OnCopyRoll);
+                _inRoll = MakeInput(row, "in_roll", readoutW + ctlGap, inputW, rowH, val => SetBuf("s_bufRoll", val));
+                MakeRowButton(row, "roll_clear", "CLR", "reset_filter", innerW - smBtnW, smBtnW, rowH, OnClearRoll);
                 y -= (rowH + rowGap);
             }
 
             // --- ROW 4: Speed ([curSpd] [input] [Spd/M] [AB0/AB1]) ---
             {
                 var row = MakeRow(dp, "Row_Speed", y, innerW, rowH);
-                _btnSpdCur = MakeRowButton(row, "speed_readout", "---", "default", 0f, 74f, rowH, OnCopySpd);
-                _inSpd = MakeInput(row, "in_spd", 78f, innerW - 78f - 98f, rowH, val => SetBuf("s_bufSpeed", val));
-                _btnMach = MakeRowButton(row, "speed_ref", "Spd", "default", innerW - 94f, 45f, rowH, OnToggleMach);
-                _btnAb = MakeRowButton(row, "ab_toggle", "AB0", "laser", innerW - 45f, 45f, rowH, OnToggleAb);
+                float rightW = smBtnW * 2f + ctlGap;
+                float inputW = Mathf.Max(40f, innerW - readoutW - ctlGap - rightW - ctlGap);
+                _btnSpdCur = MakeRowButton(row, "speed_readout", "---", "default", 0f, readoutW, rowH, OnCopySpd);
+                _inSpd = MakeInput(row, "in_spd", readoutW + ctlGap, inputW, rowH, val => SetBuf("s_bufSpeed", val));
+                _btnMach = MakeRowButton(row, "speed_ref", "Spd", "default", innerW - rightW, smBtnW, rowH, OnToggleMach);
+                _btnAb = MakeRowButton(row, "ab_toggle", "AB0", "laser", innerW - smBtnW, smBtnW, rowH, OnToggleAb);
                 y -= (rowH + rowGap);
             }
 
             // --- ROW 5: Track ([curTrk] [input] [CLR]) ---
             {
                 var row = MakeRow(dp, "Row_Track", y, innerW, rowH);
-                _btnTrkCur = MakeRowButton(row, "track_readout", "---", "default", 0f, 74f, rowH, OnCopyTrack);
-                _inTrk = MakeInput(row, "in_trk", 78f, innerW - 78f - 50f, rowH, val => SetBuf("s_bufTrack", val));
-                MakeRowButton(row, "track_clear", "CLR", "reset_filter", innerW - 46f, 46f, rowH, OnClearTrack);
-                y -= (rowH + rowGap + 4f);
+                float inputW = Mathf.Max(40f, innerW - readoutW - ctlGap - smBtnW - ctlGap);
+                _btnTrkCur = MakeRowButton(row, "track_readout", "---", "default", 0f, readoutW, rowH, OnCopyTrack);
+                _inTrk = MakeInput(row, "in_trk", readoutW + ctlGap, inputW, rowH, val => SetBuf("s_bufTrack", val));
+                MakeRowButton(row, "track_clear", "CLR", "reset_filter", innerW - smBtnW, smBtnW, rowH, OnClearTrack);
+                y -= (rowH + rowGap);
             }
 
             // --- ROW 6: Master ([APPLY] [ENGAGE/DISENGAGE]) ---
             {
-                var row = MakeRow(dp, "Row_Master", y, innerW, 31f);
+                var row = MakeRow(dp, "Row_Master", y, innerW, masterH);
                 float half = (innerW - 6f) * 0.5f;
-                MakeRowButton(row, "ap_apply", "APPLY", "friendly", 0f, half, 31f, OnApply);
-                _btnEngage = MakeRowButton(row, "ap_toggle", "ENGAGE", "laser", half + 6f, half, 31f, OnToggleEngage);
-                y -= (31f + rowGap);
+                MakeRowButton(row, "ap_apply", "APPLY", "friendly", 0f, half, masterH, OnApply);
+                _btnEngage = MakeRowButton(row, "ap_toggle", "ENGAGE", "laser", half + 6f, half, masterH, OnToggleEngage);
+                y -= (masterH + rowGap);
             }
 
             // --- ROW 7: Assists ([AJ] [GCAS] [ALS]) ---
@@ -272,13 +293,14 @@ namespace TacticalMapMFD.Compat
             // --- ROW 8: Map ([LP] [LZ] [CENTER] [AIRCRAFT]) ---
             {
                 var row = MakeRow(dp, "Row_Map", y, innerW, rowH);
-                float q1 = 56f, q2 = 56f;
-                float rem = innerW - q1 - q2 - 15f;
+                float q1 = Mathf.Clamp(innerW * 0.16f, 42f, 56f);
+                float q2 = q1;
+                float rem = innerW - q1 - q2 - 12f;
                 float q3 = rem * 0.48f, q4 = rem - q3;
                 _btnLp = MakeRowButton(row, "save_map_pos", "LP", "checkbox", 0f, q1, rowH, OnToggleLp);
-                _btnLz = MakeRowButton(row, "save_map_zoom", "LZ", "checkbox", q1 + 5f, q2, rowH, OnToggleLz);
-                MakeRowButton(row, "map_center", "CENTER", "default", q1 + q2 + 10f, q3, rowH, OnMapCenter);
-                MakeRowButton(row, "map_aircraft", "AIRCRAFT", "default", q1 + q2 + 10f + q3 + 5f, q4, rowH, OnMapAircraft);
+                _btnLz = MakeRowButton(row, "save_map_zoom", "LZ", "checkbox", q1 + 4f, q2, rowH, OnToggleLz);
+                MakeRowButton(row, "map_center", "CENTER", "default", q1 + q2 + 8f, q3, rowH, OnMapCenter);
+                MakeRowButton(row, "map_aircraft", "AIRCRAFT", "default", q1 + q2 + 8f + q3 + 4f, q4, rowH, OnMapAircraft);
                 y -= (rowH + rowGap);
             }
 
@@ -288,32 +310,33 @@ namespace TacticalMapMFD.Compat
                 float half = (innerW - 6f) * 0.5f;
                 _btnNavMode = MakeRowButton(row, "nav_mode", "NAV MODE", "checkbox", 0f, half, rowH, OnToggleNavMode);
                 _btnNavCycle = MakeRowButton(row, "nav_cycle", "CYCLE WP", "checkbox", half + 6f, half, rowH, OnToggleNavCycle);
-                y -= (rowH + rowGap + 2f);
+                y -= (rowH + rowGap);
             }
 
             // --- ROW 10: Waypoint Info (shown when NavQueue.Count > 0) ---
             {
-                var infoRow = MakeRow(dp, "Row_NavInfo", y, innerW, 38f);
+                var infoRow = MakeRow(dp, "Row_NavInfo", y, innerW, infoH);
                 _rowNavInfo = infoRow.gameObject;
+                float lineH = infoH * 0.48f;
                 _lblNavNext = CreateText(infoRow, "NextLbl", "NEXT: -- | ETA: --:--", MfdTheme.GetControl("default").Text, TextAlignmentOptions.MidlineLeft, MfdTheme.Ink);
                 _lblNavNext.enableAutoSizing = true;
                 _lblNavNext.fontSizeMin = 8f;
                 _lblNavNext.fontSizeMax = 11f;
-                PlaceLeft(_lblNavNext.rectTransform, 4f, 9f, innerW - 8f, 18f);
+                PlaceLeft(_lblNavNext.rectTransform, 4f, lineH * 0.48f, innerW - 8f, lineH);
 
                 _lblNavTotal = CreateText(infoRow, "TotalLbl", "", MfdTheme.GetControl("default").Text, TextAlignmentOptions.MidlineLeft, MfdTheme.Ink);
                 _lblNavTotal.enableAutoSizing = true;
                 _lblNavTotal.fontSizeMin = 8f;
                 _lblNavTotal.fontSizeMax = 11f;
-                PlaceLeft(_lblNavTotal.rectTransform, 4f, -9f, innerW - 8f, 18f);
+                PlaceLeft(_lblNavTotal.rectTransform, 4f, -lineH * 0.48f, innerW - 8f, lineH);
 
                 _lblHint = CreateText(dp, "NavHint", "RMB THE MAP TO SET WP. SHIFT+RMB FOR MULTIPLE.", MfdTheme.GetControl("default").Text, TextAlignmentOptions.Center, MfdTheme.InkDim);
                 _lblHint.enableAutoSizing = true;
-                _lblHint.fontSizeMin = 8f;
+                _lblHint.fontSizeMin = 7.5f;
                 _lblHint.fontSizeMax = 10f;
-                PlaceTop(_lblHint.rectTransform, 0f, y, innerW, 34f);
+                PlaceTop(_lblHint.rectTransform, 0f, y, innerW, infoH - 2f);
 
-                y -= 42f;
+                y -= (infoH + rowGap);
             }
 
             // --- ROW 11: Waypoint Actions ([SKIP WP] [UNDO WP] [CLEAR ALL]) ---
@@ -328,7 +351,19 @@ namespace TacticalMapMFD.Compat
 
             SyncInputsFromBuffers();
             RefreshLive();
-            Plugin.Log?.LogInfo("[Compat] Built native MFD 'AP' panel matching NOAutopilot F8 layout.");
+            Plugin.Log?.LogInfo($"[Compat] Built native MFD 'AP' panel ({panelW:0}x{panelH:0}, matching TGT panel).");
+        }
+
+        private static Vector2 GetTgtPanelSize()
+        {
+            var tgt = SceneSingleton<TargetListSelector>.i;
+            if (tgt != null && tgt.screen != null && tgt.screen.displayPanel != null)
+            {
+                var rt = tgt.screen.displayPanel.transform as RectTransform;
+                if (rt != null && rt.rect.width > 120f && rt.rect.height > 120f)
+                    return new Vector2(rt.rect.width, rt.rect.height);
+            }
+            return new Vector2(340f, 380f);
         }
 
         public static void LateUpdate()

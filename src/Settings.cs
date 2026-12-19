@@ -82,7 +82,11 @@ namespace TacticalMapMFD
             TerrainMode.SettingChanged += (_, __) => TerrainPalette.ForceReapply();
             TerrainBrightness.SettingChanged += (_, __) => TerrainPalette.ForceReapply();
             TerrainContrast.SettingChanged += (_, __) => TerrainPalette.ForceReapply();
-            ShowAllFactionBases.SettingChanged += (_, __) => MfdMapShell.RequestImmediateRefresh();
+            ShowAllFactionBases.SettingChanged += (_, __) =>
+            {
+                Features.MapAirbasesFeature.ApplyToLiveMap();
+                MfdMapShell.RequestImmediateRefresh();
+            };
         }
     }
 }

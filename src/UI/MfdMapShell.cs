@@ -145,6 +145,7 @@ namespace TacticalMapMFD.UI
 
                 case "toggle_all_bases":
                     Plugin.Cfg.ShowAllFactionBases.Value = !Plugin.Cfg.ShowAllFactionBases.Value;
+                    MapAirbasesFeature.ApplyToLiveMap();
                     RefreshInjectedStates();
                     break;
 
@@ -214,6 +215,7 @@ namespace TacticalMapMFD.UI
                 if (TemplateCompat.Enabled)
                     InstallTemplateCompatPanel(_mfd);
                 InstallAutopilotCompatPanel(_mfd);
+                InstallWpnPanel(_mfd);
                 InstallExternalPages(_mfd);
             }
 
@@ -617,6 +619,98 @@ namespace TacticalMapMFD.UI
             };
 
             Plugin.Log?.LogInfo($"[Compat] Installed native MFD 'AP' panel -> {(isLeft ? "L" : "R")}[{slot}].");
+        }
+
+        // ==================== 4C. WEAPONS PANEL ('WPN') ====================
+        private static void InstallWpnPanel(VirtualMFD mfd)
+        {
+            const string pageId = WpnPanel.PageId;
+            if (_entries.ContainsKey(pageId)) return;
+
+            var leftBtns = LeftButtonsRef(mfd);
+            var rightBtns = RightButtonsRef(mfd);
+            var leftScreens = LeftScreensRef(mfd);
+            var rightScreens = RightScreensRef(mfd);
+            if (leftBtns == null || rightBtns == null || leftScreens == null || rightScreens == null) return;
+
+            bool palaOnLeft = true;
+            MFDScreen palaScreen = leftScreens.FirstOrDefault(s => s != null && string.Equals(s.shortName, "PALA", StringComparison.OrdinalIgnoreCase));
+            if (palaScreen == null)
+            {
+                palaOnLeft = false;
+                palaScreen = rightScreens.FirstOrDefault(s => s != null && string.Equals(s.shortName, "PALA", StringComparison.OrdinalIgnoreCase));
+            }
+            if (palaScreen == null) return;
+
+            bool isLeft = palaOnLeft;
+            int slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
+            if (slot < 0)
+            {
+                isLeft = !palaOnLeft;
+                slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
+            }
+            if (slot < 0)
+            {
+                Plugin.Log?.LogWarning("[WPN] No free VirtualMFD bezel slot available for 'WPN' panel.");
+                return;
+            }
+
+            List<Button> btns = isLeft ? leftBtns : rightBtns;
+            List<MFDScreen> screens = isLeft ? leftScreens : rightScreens;
+            Button btn = btns[slot];
+
+            GameObject cloneGo = UnityEngine.Object.Instantiate(palaScreen.gameObject, palaScreen.transform.parent);
+            cloneGo.name = "TacticalMapMFD_WPN_Panel";
+
+            var clonedScreen = cloneGo.GetComponent<MFDScreen>();
+            if (clonedScreen == null)
+            {
+                UnityEngine.Object.Destroy(cloneGo);
+                return;
+            }
+
+            clonedScreen.virtualMFD = mfd;
+            clonedScreen.shortName = WpnPanel.TabLabel;
+            var btnTmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (btnTmp != null) clonedScreen.label = btnTmp;
+
+            Image btnHighlight = FindButtonHighlightImage(btn, palaScreen.highlight);
+            if (btnHighlight != null) clonedScreen.highlight = btnHighlight;
+
+            WpnPanel.BuildPanel(clonedScreen);
+
+            while (screens.Count <= slot) screens.Add(null);
+            screens[slot] = clonedScreen;
+
+            if (btn.onClick.GetPersistentEventCount() == 0 && _hookedButtons.Add(btn))
+            {
+                Button capturedBtn = btn;
+                bool capturedLeft = isLeft;
+                capturedBtn.onClick.AddListener(() =>
+                {
+                    if (capturedLeft) mfd.PressLeftButton(capturedBtn);
+                    else mfd.PressRightButton(capturedBtn);
+                });
+            }
+
+            mfd.SetupButtons();
+            CopyNativeButtonStyle(btn, btns, WpnPanel.TabLabel);
+            btn.enabled = true;
+            btn.interactable = true;
+            btn.gameObject.SetActive(DynamicMap.mapMaximized);
+            clonedScreen.CloseScreen(Screen.width * (isLeft ? Vector3.left : Vector3.right));
+
+            _entries[pageId] = new ClonedMfdEntry
+            {
+                Id = pageId,
+                ShortName = WpnPanel.TabLabel,
+                IsLeft = isLeft,
+                SlotIndex = slot,
+                Button = btn,
+                Screen = clonedScreen
+            };
+
+            Plugin.Log?.LogInfo($"[WPN] Installed native MFD 'WPN' panel -> {(isLeft ? "L" : "R")}[{slot}].");
         }
 
         // ==================== 5. EXTERNAL API PAGES ====================
