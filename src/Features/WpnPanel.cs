@@ -87,6 +87,9 @@ namespace TacticalMapMFD.Features
             public Button ClearBtn;
             public Image ClearFrame;
             public TextMeshProUGUI ClearLabel;
+            public Button SkipBtn;
+            public Image SkipFrame;
+            public TextMeshProUGUI SkipLabel;
             public Button JettisonBtn;
             public Image JettisonFrame;
             public TextMeshProUGUI JettisonLabel;
@@ -118,6 +121,7 @@ namespace TacticalMapMFD.Features
         private static readonly Dictionary<byte, SavedPreset> _savedPresets = new Dictionary<byte, SavedPreset>();
         private static readonly List<byte> _customOrder = new List<byte>();
         private static readonly HashSet<byte> _skippedStations = new HashSet<byte>();
+        private static readonly Dictionary<Hardpoint, WeaponMount> _jettisonedPods = new Dictionary<Hardpoint, WeaponMount>();
         private static bool _hasCustomOrder;
         private static readonly List<StationRowUi> _rows = new List<StationRowUi>();
 
@@ -284,6 +288,7 @@ namespace TacticalMapMFD.Features
                 _savedPresets.Clear();
                 _customOrder.Clear();
                 _skippedStations.Clear();
+                _jettisonedPods.Clear();
                 _hasCustomOrder = false;
                 _lastActiveStation = -1;
                 _lastSignature = "";
@@ -994,10 +999,13 @@ namespace TacticalMapMFD.Features
                 dnLe.minWidth = 26f;
 
                 Button saveBtn = MfdJsonFormRenderer.CreatePresetButton(btnRow.transform, "SaveBtn", "SAVE", saveStyle, false, out Image saveFrame, out TextMeshProUGUI saveLbl);
-                saveBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
+                saveBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 0.95f;
 
                 Button clearBtn = MfdJsonFormRenderer.CreatePresetButton(btnRow.transform, "ClearBtn", "CLEAR", clearStyle, false, out Image clearFrame, out TextMeshProUGUI clearLbl);
-                clearBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 0.85f;
+                clearBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 0.8f;
+
+                Button skipBtn = MfdJsonFormRenderer.CreatePresetButton(btnRow.transform, "SkipBtn", "SKIP", clearStyle, false, out Image skipFrame, out TextMeshProUGUI skipLbl);
+                skipBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 0.78f;
 
                 Button jettBtn = MfdJsonFormRenderer.CreatePresetButton(btnRow.transform, "JettBtn", "JETTISON", jettStyle, false, out Image jettFrame, out TextMeshProUGUI jettLbl);
                 jettBtn.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1.05f;
@@ -1006,7 +1014,8 @@ namespace TacticalMapMFD.Features
                 downBtn.onClick.AddListener(() => MoveStationInOrder(stationNum, +1));
                 saveBtn.onClick.AddListener(() => SaveTargetsForStation(stationNum, weaponKey));
                 clearBtn.onClick.AddListener(() => ClearTargetsForStation(stationNum));
-                jettBtn.onClick.AddListener(() => OnJettisonOrSkipClicked(stationNum));
+                skipBtn.onClick.AddListener(() => ToggleSkipStation(stationNum));
+                jettBtn.onClick.AddListener(() => JettisonStation(stationNum));
 
                 _rows.Add(new StationRowUi
                 {
@@ -1028,6 +1037,9 @@ namespace TacticalMapMFD.Features
                     ClearBtn = clearBtn,
                     ClearFrame = clearFrame,
                     ClearLabel = clearLbl,
+                    SkipBtn = skipBtn,
+                    SkipFrame = skipFrame,
+                    SkipLabel = skipLbl,
                     JettisonBtn = jettBtn,
                     JettisonFrame = jettFrame,
                     JettisonLabel = jettLbl
@@ -1078,22 +1090,14 @@ namespace TacticalMapMFD.Features
                 row.ClearBtn.interactable = hasSaved;
                 ApplyButtonVisual(row.ClearFrame, row.ClearLabel, clearStyle, hasSaved, "CLEAR");
 
-                if (st.Ammo > 0)
-                    _skippedStations.Remove(st.Number);
+                // Both SKIP and JETTISON are always visible side by side
+                bool isSkipped = _skippedStations.Contains(st.Number);
+                row.SkipBtn.interactable = true;
+                ApplyButtonVisual(row.SkipFrame, row.SkipLabel, clearStyle, isSkipped, isSkipped ? "SKIP: ON" : "SKIP");
 
-                if (st.Ammo <= 0)
-                {
-                    bool isSkipped = _skippedStations.Contains(st.Number);
-                    row.JettisonBtn.interactable = true;
-                    ApplyButtonVisual(row.JettisonFrame, row.JettisonLabel, clearStyle, isSkipped, isSkipped ? "SKIP: ON" : "SKIP");
-                }
-                else
-                {
-                    bool isInternal = IsStationAllInternal(st);
-                    bool canJettison = CanJettisonStation(ac, st, out string jettLabel);
-                    row.JettisonBtn.interactable = canJettison;
-                    ApplyButtonVisual(row.JettisonFrame, row.JettisonLabel, jettStyle, canJettison, isInternal ? "INTERNAL" : jettLabel);
-                }
+                bool canJettison = CanJettisonStation(ac, st, out string jettLabel);
+                row.JettisonBtn.interactable = canJettison;
+                ApplyButtonVisual(row.JettisonFrame, row.JettisonLabel, jettStyle, canJettison, jettLabel);
             }
         }
 
@@ -1167,6 +1171,38 @@ namespace TacticalMapMFD.Features
             return sawAny;
         }
 
+        private static bool HasNonWeaponMesh(GameObject pod)
+        {
+            if (pod == null) return false;
+            var renderers = pod.GetComponentsInChildren<MeshRenderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                MeshRenderer mr = renderers[i];
+                if (mr == null || !mr.enabled) continue;
+                // Any mesh sitting directly on the mount prefab or outside a child Weapon object
+                // indicates a reusable pod / tube / capsule (AGR-18, AGR-24, jammer pods, modded pods).
+                if (mr.GetComponent<Weapon>() == null && mr.GetComponentInParent<Weapon>() == null)
+                    return true;
+            }
+            return false;
+        }
+
+        private static bool IsPoddedOrTubedHardpoint(Hardpoint hp, Weapon w)
+        {
+            if (hp == null) return false;
+            GameObject pod = hp.GetSpawnedPrefab();
+            if (pod == null) return false;
+            if (w is MissileLauncher) return true;
+            return HasNonWeaponMesh(pod);
+        }
+
+        private static Hardpoint GetHardpointSafe(Weapon w)
+        {
+            if (w == null) return null;
+            try { return WeaponHardpointRef(w); }
+            catch { return null; }
+        }
+
         private static bool CanJettisonStation(Aircraft ac, WeaponStation st, out string label)
         {
             label = "JETTISON";
@@ -1176,7 +1212,6 @@ namespace TacticalMapMFD.Features
                 label = "SP ONLY";
                 return false;
             }
-            if (st.Ammo <= 0) return false;
             if (IsStationAllLasers(st))
             {
                 label = "LASER";
@@ -1186,12 +1221,26 @@ namespace TacticalMapMFD.Features
             if (st.Cargo) return false;
 
             bool hasExternal = false;
+            bool hasActivePod = false;
             if (st.Weapons != null)
             {
                 for (int i = 0; i < st.Weapons.Count; i++)
                 {
                     Weapon w = st.Weapons[i];
-                    if (w != null && w.gameObject.activeInHierarchy && w.GetAmmoLoaded() > 0 && !IsWeaponInternal(w) && !IsWeaponLaser(w, st))
+                    if (w == null || IsWeaponInternal(w) || IsWeaponLaser(w, st)) continue;
+
+                    Hardpoint hp = GetHardpointSafe(w);
+                    if (hp != null && IsPoddedOrTubedHardpoint(hp, w) && !_jettisonedPods.ContainsKey(hp))
+                    {
+                        GameObject pod = hp.GetSpawnedPrefab();
+                        if (pod != null && pod.activeInHierarchy)
+                        {
+                            hasActivePod = true;
+                            break;
+                        }
+                    }
+
+                    if (w.gameObject.activeInHierarchy && w.GetAmmoLoaded() > 0)
                     {
                         hasExternal = true;
                         break;
@@ -1199,12 +1248,48 @@ namespace TacticalMapMFD.Features
                 }
             }
 
-            if (!hasExternal)
+            if (!hasExternal && !hasActivePod)
             {
-                label = IsStationAllInternal(st) ? "INTERNAL" : "JETTISON";
+                if (IsStationAllInternal(st))
+                    label = "INTERNAL";
+                else if (st.Ammo <= 0)
+                    label = "EMPTY";
                 return false;
             }
             return true;
+        }
+
+        internal static void RestoreJettisonedPodsForStation(WeaponStation st)
+        {
+            if (st == null || st.Weapons == null || _jettisonedPods.Count == 0) return;
+
+            for (int i = 0; i < st.Weapons.Count; i++)
+            {
+                Weapon w = st.Weapons[i];
+                if (w == null) continue;
+
+                Hardpoint hp = GetHardpointSafe(w);
+                if (hp != null && _jettisonedPods.TryGetValue(hp, out WeaponMount wm))
+                {
+                    GameObject pod = hp.GetSpawnedPrefab();
+                    if (pod != null)
+                        pod.SetActive(true);
+
+                    if (wm != null)
+                    {
+                        hp.ModifyMass(wm.emptyMass);
+                        hp.ModifyDrag(wm.emptyDrag);
+                        hp.ModifyRCS(wm.emptyRCS);
+                    }
+
+                    _jettisonedPods.Remove(hp);
+                }
+
+                if (!w.gameObject.activeSelf)
+                    w.gameObject.SetActive(true);
+                if (w is JammingPod && !w.enabled)
+                    w.enabled = false; // JammingPod stays disabled until fired
+            }
         }
 
         private static void SelectStation(byte stationNum)
@@ -1254,30 +1339,24 @@ namespace TacticalMapMFD.Features
             _nextRefreshTime = 0f;
         }
 
-        private static void OnJettisonOrSkipClicked(byte stationNum)
+        private static void ToggleSkipStation(byte stationNum)
         {
             Aircraft ac = _trackedAircraft;
             if (ac == null || ac.disabled || ac.weaponStations == null) return;
             WeaponStation st = ac.weaponStations.FirstOrDefault(s => s != null && s.Number == stationNum);
             if (st == null) return;
 
-            if (st.Ammo <= 0)
+            if (_skippedStations.Contains(stationNum))
             {
-                if (_skippedStations.Contains(stationNum))
-                {
-                    _skippedStations.Remove(stationNum);
-                    ReportText($"{GetStationDisplayName(st)}: included in cycle");
-                }
-                else
-                {
-                    _skippedStations.Add(stationNum);
-                    ReportText($"{GetStationDisplayName(st)}: skipped in cycle");
-                }
-                _nextRefreshTime = 0f;
-                return;
+                _skippedStations.Remove(stationNum);
+                ReportText($"{GetStationDisplayName(st)}: included in cycle");
             }
-
-            JettisonStation(stationNum);
+            else
+            {
+                _skippedStations.Add(stationNum);
+                ReportText($"{GetStationDisplayName(st)}: skipped in cycle");
+            }
+            _nextRefreshTime = 0f;
         }
 
         private static void JettisonStation(byte stationNum)
@@ -1303,46 +1382,73 @@ namespace TacticalMapMFD.Features
             }
 
             int removed = 0;
+            int podsDropped = 0;
             int skippedInternal = 0;
+            var droppedPodsThisCall = new HashSet<Hardpoint>();
+
+            // First pass: drop entire pod/tube capsules (AGR-18, AGR-24, jammer pods, modded pods)
             for (int i = 0; i < st.Weapons.Count; i++)
             {
                 Weapon w = st.Weapons[i];
-                if (w == null || !w.gameObject.activeInHierarchy || w.GetAmmoLoaded() <= 0) continue;
-                if (IsWeaponLaser(w, st)) continue;
-
+                if (w == null || IsWeaponLaser(w, st)) continue;
                 if (IsWeaponInternal(w))
                 {
                     skippedInternal++;
                     continue;
                 }
 
-                // Spawn unguided physical dummy dropping from the pylon before removing the weapon
-                SpawnDroppedOrdnance(ac, w);
-                w.ForceRemoval();
+                Hardpoint hp = GetHardpointSafe(w);
+                if (hp != null && IsPoddedOrTubedHardpoint(hp, w) && !_jettisonedPods.ContainsKey(hp) && droppedPodsThisCall.Add(hp))
+                {
+                    GameObject pod = hp.GetSpawnedPrefab();
+                    if (pod != null && pod.activeInHierarchy)
+                    {
+                        float estMass = Mathf.Max(15f, (hp.mount.WeaponMount != null ? hp.mount.WeaponMount.emptyMass : 40f));
+                        SpawnDroppedOrdnance(ac, pod, estMass);
+                        podsDropped++;
+                    }
+                }
+            }
 
-                // JammingPod (and any Weapon subclass that does not override ForceRemoval) leaves
-                // its GameObject active and its hardpoint mass/drag/RCS attached.
+            // Second pass: remove individual weapons (and drop standalone non-podded stores)
+            for (int i = 0; i < st.Weapons.Count; i++)
+            {
+                Weapon w = st.Weapons[i];
+                if (w == null || IsWeaponLaser(w, st) || IsWeaponInternal(w)) continue;
+
+                Hardpoint hp = GetHardpointSafe(w);
+                bool partOfDroppedPod = hp != null && droppedPodsThisCall.Contains(hp);
+
+                if (!partOfDroppedPod)
+                {
+                    if (!w.gameObject.activeInHierarchy || w.GetAmmoLoaded() <= 0) continue;
+                    SpawnDroppedOrdnance(ac, w.gameObject, w.info != null ? w.info.massPerRound : 50f);
+                }
+
+                w.ForceRemoval();
                 if (w is JammingPod || w.gameObject.activeInHierarchy)
                 {
-                    try
-                    {
-                        Hardpoint hp = WeaponHardpointRef(w);
-                        if (hp != null && hp.mount.MountType != NuclearOption.SavedMission.MountType.Empty && hp.mount.WeaponMount != null)
-                        {
-                            var wm = hp.mount.WeaponMount;
-                            hp.ModifyMass(-wm.emptyMass);
-                            hp.ModifyDrag(-wm.emptyDrag);
-                            hp.ModifyRCS(-wm.emptyRCS);
-                        }
-                    }
-                    catch { /* ignore reflection edge cases */ }
-
                     w.enabled = false;
                     w.ammo = 0;
                     w.gameObject.SetActive(false);
                 }
-
                 removed++;
+            }
+
+            // Hide dropped pod GameObjects WITHOUT destroying them so WeaponStation.Rearm restores them cleanly
+            foreach (Hardpoint hp in droppedPodsThisCall)
+            {
+                WeaponMount wm = hp.mount.MountType != NuclearOption.SavedMission.MountType.Empty ? hp.mount.WeaponMount : null;
+                if (wm != null)
+                {
+                    hp.ModifyMass(-wm.emptyMass);
+                    hp.ModifyDrag(-wm.emptyDrag);
+                    hp.ModifyRCS(-wm.emptyRCS);
+                }
+                _jettisonedPods[hp] = wm;
+                GameObject pod = hp.GetSpawnedPrefab();
+                if (pod != null)
+                    pod.SetActive(false);
             }
 
             st.AccountAmmo();
@@ -1350,21 +1456,22 @@ namespace TacticalMapMFD.Features
             if (st.Ammo <= 0)
                 _savedPresets.Remove(stationNum);
 
+            string detail = podsDropped > 0 ? $"{podsDropped} pod(s)" : $"{removed}";
             string suffix = skippedInternal > 0 ? $" ({skippedInternal} internal kept)" : "";
-            ReportText($"Jettisoned {GetStationDisplayName(st)} ({removed}){suffix}");
+            ReportText($"Jettisoned {GetStationDisplayName(st)} ({detail}){suffix}");
             _nextRefreshTime = 0f;
         }
 
-        private static void SpawnDroppedOrdnance(Aircraft ac, Weapon w)
+        private static void SpawnDroppedOrdnance(Aircraft ac, GameObject sourceObj, float massKg)
         {
-            if (w == null) return;
+            if (sourceObj == null) return;
 
-            var root = new GameObject($"Jettisoned_{w.name}");
-            root.transform.position = w.transform.position;
-            root.transform.rotation = w.transform.rotation;
+            var root = new GameObject($"Jettisoned_{sourceObj.name}");
+            root.transform.position = sourceObj.transform.position;
+            root.transform.rotation = sourceObj.transform.rotation;
 
             // Copy only visual meshes/materials — zero Weapon/Missile/guidance/warhead scripts
-            var filters = w.GetComponentsInChildren<MeshFilter>(false);
+            var filters = sourceObj.GetComponentsInChildren<MeshFilter>(false);
             Bounds localBounds = default;
             bool hasBounds = false;
 
@@ -1377,8 +1484,8 @@ namespace TacticalMapMFD.Features
 
                 var part = new GameObject(srcMf.name);
                 part.transform.SetParent(root.transform, false);
-                part.transform.localPosition = w.transform.InverseTransformPoint(srcMf.transform.position);
-                part.transform.localRotation = Quaternion.Inverse(w.transform.rotation) * srcMf.transform.rotation;
+                part.transform.localPosition = sourceObj.transform.InverseTransformPoint(srcMf.transform.position);
+                part.transform.localRotation = Quaternion.Inverse(sourceObj.transform.rotation) * srcMf.transform.rotation;
                 part.transform.localScale = srcMf.transform.lossyScale;
 
                 var dstMf = part.AddComponent<MeshFilter>();
@@ -1438,14 +1545,14 @@ namespace TacticalMapMFD.Features
             }
 
             var rb = root.AddComponent<Rigidbody>();
-            rb.mass = Mathf.Max(5f, w.info != null ? w.info.massPerRound : 50f);
+            rb.mass = Mathf.Max(5f, massKg);
             rb.useGravity = true;
             rb.linearDamping = 0.08f;
             rb.angularDamping = 0.35f;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
 
             Vector3 inheritVel = (ac != null && ac.rb != null)
-                ? ac.rb.GetPointVelocity(w.transform.position)
+                ? ac.rb.GetPointVelocity(sourceObj.transform.position)
                 : Vector3.zero;
             Vector3 ejectVel = ac != null ? (-ac.transform.up * 2.5f) : (Vector3.down * 2.5f);
             rb.linearVelocity = inheritVel + ejectVel;
