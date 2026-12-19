@@ -1,0 +1,10 @@
+bin/
+obj/
+tools/
+Directory.Build.user.props
+*.user
+*.suo
+*.log
+.vs/
+.vscode/
+.idea/

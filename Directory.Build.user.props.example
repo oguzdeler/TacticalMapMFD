@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Copy this file to Directory.Build.user.props and set your local Nuclear Option path. -->
+    <GameDir>PATH/TO/Nuclear Option/</GameDir>
+  </PropertyGroup>
+</Project>

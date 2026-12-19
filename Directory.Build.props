@@ -1,0 +1,5 @@
+<Project>
+  <!-- Optional local override file (gitignored). Do not commit personal paths. -->
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.user.props"
+          Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.user.props')" />
+</Project>
