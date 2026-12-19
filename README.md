@@ -38,6 +38,8 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 - **`JETTISON`:** Physically drops external munitions unguided with aircraft collisions ignored so hardpoints take no damage (singleplayer/host only; internal bay weapons, lasers, guns, JATO, and cargo cannot be jettisoned).
 - **`DUMP FUEL`:** Fixed-wing toggle (helicopters excluded) that steadily dumps fuel at `0.5%/s` from wingtip mist trails and displays a yellow **`DUMPING FUEL`** HUD indicator while active.
 
+![WPN panel preview](docs/images/wpn-panel-preview.png)
+
 ---
 
 ## Compatibility
