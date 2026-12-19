@@ -4,7 +4,7 @@ A BepInEx 5 plugin for **Nuclear Option** (Unity 6 Mono) that enhances the nativ
 
 All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark panel backdrops, muted bevel borders, dark translucent button fills, and antialiased hollow state frames.
 
-![In-flight tactical view with MAP OPTIONS on the left and NOAutopilot AP panel on the right](docs/images/tactical-view-inflight.jpg)
+![In-flight tactical view with MAP OPTIONS on the left and NOAutopilot AP panel on the right](docs/images/tactical-view-inflight.png)
 
 ---
 
@@ -17,19 +17,19 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 - Blocks map panning while `Alt + LMB` is held so dragging never shifts the map.
 - Routes selections through `CombatHUD` when flying an aircraft so `CLEAR TARGETS` and faction/unit filters stay synchronized (see `src/Core/VanillaWorkarounds.cs` for the isolated vanilla `DeselectAll` workaround).
 
-![TARGET SELECTION panel with BOX toggle and active SEL: 4 region select overlay](docs/images/tgt-box-select.jpg)
+![TARGET SELECTION panel with BOX toggle and active SEL: 4 region select overlay](docs/images/tgt-box-select.png)
 
 ### `MAP` Panel — `TERRAIN` & `MAP MOD`
 - **Terrain presets:** `VAN` (Vanilla), `CARTO` (Tactical Cartographic), `NIGHT` (Night MFD), `HI-CON` (High Contrast) — applied non-destructively with live brightness and contrast controls.
 - **Map mod toggles:** `BASE FIX` (prevents airbase clicks from accidentally targeting units inside them and keeps airbase icons clickable) and `ALL BASES` (shows non-friendly bases where applicable).
 
-![MAP OPTIONS panel showing TERRAIN presets and MAP MOD toggles with CARTO active](docs/images/map-terrain-mod.jpg)
+![MAP OPTIONS panel showing TERRAIN presets and MAP MOD toggles with CARTO active](docs/images/map-terrain-mod.png)
 
 ### `HUD` Panel — `LDG GUIDE`
 - Expands the `HUD OPTIONS` panel downward and adds an **`LDG GUIDE`** toggle (`AUTO` / `ON`) so runway borders, glideslope, and approach guidance can be displayed regardless of landing gear state.
 - Automatically resets back to `AUTO` when landing gear is toggled.
 
-![HUD OPTIONS panel expanded with LDG GUIDE: AUTO toggle at the bottom](docs/images/hud-ldg-guide.jpg)
+![HUD OPTIONS panel expanded with LDG GUIDE: AUTO toggle at the bottom](docs/images/hud-ldg-guide.png)
 
 ---
 
@@ -44,7 +44,7 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 - Soft runtime compatibility patch (`src/Compat/NoAutopilotCompat.cs`) for **[NOAutopilot](https://github.com/qwerty1423/no-autopilot-mod)** (`com.qwerty1423.NOAutopilot`).
 - Automatically detects the mod when installed (no hard DLL dependency) and renders its complete F8 **Autopilot controls** inside a native `AP` MFD bezel panel — including live telemetry readouts, input fields, `LC`/`RST`/`Spd`/`AB0`/`CLR`, `APPLY`/`ENGAGE`/`DISENGAGE`, `AJ-`/`GCAS`/`ALS`, `LP`/`LZ`/`CENTER`/`AIRCRAFT`, `NAV MODE`/`CYCLE WP`, and waypoint management (`SKIP WP`, `UNDO WP`, `CLEAR ALL`, `NEXT`/`ETA`).
 
-![Native MFD AP panel compared side by side with NOAutopilot's original BepInEx IMGUI window](docs/images/ap-panel-comparison.jpg)
+![Native MFD AP panel compared side by side with NOAutopilot's original BepInEx IMGUI window](docs/images/ap-panel-comparison.png)
 
 ---
 
