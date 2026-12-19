@@ -5,7 +5,6 @@ using TacticalMapMFD.Api;
 using TacticalMapMFD.Features;
 using TacticalMapMFD.UI;
 using UnityEngine;
-using UnityEngine.EventSystems;
 
 namespace TacticalMapMFD.Core
 {
@@ -77,7 +76,7 @@ namespace TacticalMapMFD.Core
             {
                 CurrentMode = MapInteractionMode.RegionSelect;
             }
-            else if (PointerOverMfdUi || DragStartedOnMfdUi || IsPointerOverAnyNonMapUi())
+            else if (PointerOverMfdUi || DragStartedOnMfdUi)
             {
                 CurrentMode = MapInteractionMode.UiControl;
             }
@@ -95,13 +94,8 @@ namespace TacticalMapMFD.Core
         {
             if (CurrentMode == MapInteractionMode.RegionSelect) return true;
             if (CurrentMode == MapInteractionMode.UiControl) return true;
-            if (Plugin.Cfg.FixBaseSelectionConflict.Value && IsPointerOverAirbase(out _)) return true;
+            if (Plugin.Cfg != null && Plugin.Cfg.FixBaseSelectionConflict.Value && IsPointerOverAirbase(out _)) return true;
             return false;
-        }
-
-        private static bool IsPointerOverAnyNonMapUi()
-        {
-            return PointerOverMfdUi;
         }
     }
 
@@ -134,7 +128,7 @@ namespace TacticalMapMFD.Core
         private static void Postfix(AirbaseMapIcon __instance)
         {
             if (__instance == null) return;
-            if (Plugin.Cfg.FixBaseSelectionConflict.Value && __instance.iconImage != null)
+            if (Plugin.Cfg != null && Plugin.Cfg.FixBaseSelectionConflict.Value && __instance.iconImage != null)
             {
                 __instance.iconImage.raycastTarget = true;
             }
@@ -169,7 +163,7 @@ namespace TacticalMapMFD.Core
         private static bool Prefix()
         {
             // Block vanilla map panning/click handling whenever ALT+LMB region select is held or actively dragging.
-            bool altLmbHeld = Plugin.Cfg.EnableRegionSelect.Value
+            bool altLmbHeld = Plugin.Cfg != null && Plugin.Cfg.EnableRegionSelect.Value
                 && RegionSelector.ModifierHeld()
                 && (Input.GetMouseButton(0) || Input.GetMouseButtonDown(0))
                 && !MapInputRouter.PointerOverMfdUi;

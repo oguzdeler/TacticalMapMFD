@@ -20,7 +20,7 @@ namespace TacticalMapMFD.Features
     /// </summary>
     internal static class MapAirbasesFeature
     {
-        private static readonly MethodInfo ShowAirbasesMethod = AccessTools.Method(typeof(DynamicMap), "ShowAirbases");
+        internal static readonly MethodInfo ShowAirbasesMethod = AccessTools.Method(typeof(DynamicMap), "ShowAirbases");
         private static readonly MethodInfo HideAirbasesMethod = AccessTools.Method(typeof(DynamicMap), "HideAirbases");
         private static readonly MethodInfo ShouldShowAirbaseMethod = AccessTools.Method(typeof(DynamicMap), "ShouldShowAirbase");
 
@@ -55,14 +55,12 @@ namespace TacticalMapMFD.Features
     [HarmonyPatch(typeof(DynamicMap), "Maximize")]
     internal static class DynamicMapMaximizeAirbasesPatch
     {
-        private static readonly MethodInfo ShowAirbasesMethod = AccessTools.Method(typeof(DynamicMap), "ShowAirbases");
-
         private static void Postfix(DynamicMap __instance)
         {
             if (Plugin.Cfg == null || !Plugin.Cfg.ShowAllFactionBases.Value) return;
             if (!GameManager.GetLocalAircraft(out _)) return;
 
-            ShowAirbasesMethod?.Invoke(__instance, null);
+            MapAirbasesFeature.ShowAirbasesMethod?.Invoke(__instance, null);
         }
     }
 

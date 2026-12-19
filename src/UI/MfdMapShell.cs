@@ -158,7 +158,6 @@ namespace TacticalMapMFD.UI
 
         private static void OnApiChanged() => _needsInstall = true;
         internal static void RequestImmediateRefresh() => _nextRefreshTime = 0f;
-        internal static void ApplyPanelAppearance() => RequestImmediateRefresh();
 
         internal static bool RenderJsonIntoContainer(RectTransform container, string json)
         {
@@ -439,192 +438,26 @@ namespace TacticalMapMFD.UI
             Plugin.Log?.LogInfo("[UI] Expanded HUD OPTIONS (+48px) and injected JSON-driven 'LDG GUIDE' toggle.");
         }
 
-        // ==================== 4. COMPATIBILITY TEMPLATE PANEL (HIDDEN BY DEFAULT) ====================
+        // ==================== 4. CLONED PALA PANELS (TEMPLATE / AP / WPN) ====================
         private static void InstallTemplateCompatPanel(VirtualMFD mfd)
         {
             if (!TemplateCompat.Enabled) return;
-            const string pageId = TemplateCompat.PageId;
-            if (_entries.ContainsKey(pageId)) return;
-
-            var leftBtns = LeftButtonsRef(mfd);
-            var rightBtns = RightButtonsRef(mfd);
-            var leftScreens = LeftScreensRef(mfd);
-            var rightScreens = RightScreensRef(mfd);
-            if (leftBtns == null || rightBtns == null || leftScreens == null || rightScreens == null) return;
-
-            bool palaOnLeft = true;
-            MFDScreen palaScreen = leftScreens.FirstOrDefault(s => s != null && string.Equals(s.shortName, "PALA", StringComparison.OrdinalIgnoreCase));
-            if (palaScreen == null)
-            {
-                palaOnLeft = false;
-                palaScreen = rightScreens.FirstOrDefault(s => s != null && string.Equals(s.shortName, "PALA", StringComparison.OrdinalIgnoreCase));
-            }
-            if (palaScreen == null) return;
-
-            bool isLeft = palaOnLeft;
-            int slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            if (slot < 0)
-            {
-                isLeft = !palaOnLeft;
-                slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            }
-            if (slot < 0) return;
-
-            List<Button> btns = isLeft ? leftBtns : rightBtns;
-            List<MFDScreen> screens = isLeft ? leftScreens : rightScreens;
-            Button btn = btns[slot];
-
-            GameObject cloneGo = UnityEngine.Object.Instantiate(palaScreen.gameObject, palaScreen.transform.parent);
-            cloneGo.name = "TacticalMapMFD_Template_Panel";
-
-            var clonedScreen = cloneGo.GetComponent<MFDScreen>();
-            if (clonedScreen == null)
-            {
-                UnityEngine.Object.Destroy(cloneGo);
-                return;
-            }
-
-            clonedScreen.virtualMFD = mfd;
-            clonedScreen.shortName = TemplateCompat.TabLabel;
-            var btnTmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (btnTmp != null) clonedScreen.label = btnTmp;
-
-            Image btnHighlight = FindButtonHighlightImage(btn, palaScreen.highlight);
-            if (btnHighlight != null) clonedScreen.highlight = btnHighlight;
-
-            TemplateCompat.BuildTemplatePanel(clonedScreen);
-
-            while (screens.Count <= slot) screens.Add(null);
-            screens[slot] = clonedScreen;
-
-            if (btn.onClick.GetPersistentEventCount() == 0 && _hookedButtons.Add(btn))
-            {
-                Button capturedBtn = btn;
-                bool capturedLeft = isLeft;
-                capturedBtn.onClick.AddListener(() =>
-                {
-                    if (capturedLeft) mfd.PressLeftButton(capturedBtn);
-                    else mfd.PressRightButton(capturedBtn);
-                });
-            }
-
-            mfd.SetupButtons();
-            CopyNativeButtonStyle(btn, btns, TemplateCompat.TabLabel);
-            btn.enabled = true;
-            btn.interactable = true;
-            btn.gameObject.SetActive(DynamicMap.mapMaximized);
-            clonedScreen.CloseScreen(Screen.width * (isLeft ? Vector3.left : Vector3.right));
-
-            _entries[pageId] = new ClonedMfdEntry
-            {
-                Id = pageId,
-                ShortName = TemplateCompat.TabLabel,
-                IsLeft = isLeft,
-                SlotIndex = slot,
-                Button = btn,
-                Screen = clonedScreen
-            };
-
-            Plugin.Log?.LogInfo($"[Compat] Installed Template panel '{TemplateCompat.TabLabel}' -> {(isLeft ? "L" : "R")}[{slot}].");
+            InstallClonedPalaPanel(mfd, TemplateCompat.PageId, TemplateCompat.TabLabel, "TacticalMapMFD_Template_Panel", TemplateCompat.BuildTemplatePanel, "[Compat]");
         }
 
-        // ==================== 4B. NOAUTOPILOT COMPATIBILITY PATCH ('AP' PANEL) ====================
         private static void InstallAutopilotCompatPanel(VirtualMFD mfd)
         {
             if (!NoAutopilotCompat.IsAvailable) return;
-            const string apId = NoAutopilotCompat.PageId;
-            if (_entries.ContainsKey(apId)) return;
-
-            var leftBtns = LeftButtonsRef(mfd);
-            var rightBtns = RightButtonsRef(mfd);
-            var leftScreens = LeftScreensRef(mfd);
-            var rightScreens = RightScreensRef(mfd);
-            if (leftBtns == null || rightBtns == null || leftScreens == null || rightScreens == null) return;
-
-            bool palaOnLeft = true;
-            MFDScreen palaScreen = leftScreens.FirstOrDefault(s => s != null && string.Equals(s.shortName, "PALA", StringComparison.OrdinalIgnoreCase));
-            if (palaScreen == null)
-            {
-                palaOnLeft = false;
-                palaScreen = rightScreens.FirstOrDefault(s => s != null && string.Equals(s.shortName, "PALA", StringComparison.OrdinalIgnoreCase));
-            }
-            if (palaScreen == null) return;
-
-            bool isLeft = palaOnLeft;
-            int slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            if (slot < 0)
-            {
-                isLeft = !palaOnLeft;
-                slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            }
-            if (slot < 0)
-            {
-                Plugin.Log?.LogWarning("[Compat] No free VirtualMFD bezel slot available for 'AP' panel.");
-                return;
-            }
-
-            List<Button> btns = isLeft ? leftBtns : rightBtns;
-            List<MFDScreen> screens = isLeft ? leftScreens : rightScreens;
-            Button btn = btns[slot];
-
-            GameObject cloneGo = UnityEngine.Object.Instantiate(palaScreen.gameObject, palaScreen.transform.parent);
-            cloneGo.name = "TacticalMapMFD_AP_Panel";
-
-            var clonedScreen = cloneGo.GetComponent<MFDScreen>();
-            if (clonedScreen == null)
-            {
-                UnityEngine.Object.Destroy(cloneGo);
-                return;
-            }
-
-            clonedScreen.virtualMFD = mfd;
-            clonedScreen.shortName = NoAutopilotCompat.TabLabel;
-            var btnTmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (btnTmp != null) clonedScreen.label = btnTmp;
-
-            Image btnHighlight = FindButtonHighlightImage(btn, palaScreen.highlight);
-            if (btnHighlight != null) clonedScreen.highlight = btnHighlight;
-
-            NoAutopilotCompat.BuildApPanel(clonedScreen);
-
-            while (screens.Count <= slot) screens.Add(null);
-            screens[slot] = clonedScreen;
-
-            if (btn.onClick.GetPersistentEventCount() == 0 && _hookedButtons.Add(btn))
-            {
-                Button capturedBtn = btn;
-                bool capturedLeft = isLeft;
-                capturedBtn.onClick.AddListener(() =>
-                {
-                    if (capturedLeft) mfd.PressLeftButton(capturedBtn);
-                    else mfd.PressRightButton(capturedBtn);
-                });
-            }
-
-            mfd.SetupButtons();
-            CopyNativeButtonStyle(btn, btns, NoAutopilotCompat.TabLabel);
-            btn.enabled = true;
-            btn.interactable = true;
-            btn.gameObject.SetActive(DynamicMap.mapMaximized);
-            clonedScreen.CloseScreen(Screen.width * (isLeft ? Vector3.left : Vector3.right));
-
-            _entries[apId] = new ClonedMfdEntry
-            {
-                Id = apId,
-                ShortName = NoAutopilotCompat.TabLabel,
-                IsLeft = isLeft,
-                SlotIndex = slot,
-                Button = btn,
-                Screen = clonedScreen
-            };
-
-            Plugin.Log?.LogInfo($"[Compat] Installed native MFD 'AP' panel -> {(isLeft ? "L" : "R")}[{slot}].");
+            InstallClonedPalaPanel(mfd, NoAutopilotCompat.PageId, NoAutopilotCompat.TabLabel, "TacticalMapMFD_AP_Panel", NoAutopilotCompat.BuildApPanel, "[Compat]");
         }
 
-        // ==================== 4C. WEAPONS PANEL ('WPN') ====================
         private static void InstallWpnPanel(VirtualMFD mfd)
         {
-            const string pageId = WpnPanel.PageId;
+            InstallClonedPalaPanel(mfd, WpnPanel.PageId, WpnPanel.TabLabel, "TacticalMapMFD_WPN_Panel", WpnPanel.BuildPanel, "[WPN]");
+        }
+
+        private static void InstallClonedPalaPanel(VirtualMFD mfd, string pageId, string tabLabel, string goName, Action<MFDScreen> buildAction, string logTag)
+        {
             if (_entries.ContainsKey(pageId)) return;
 
             var leftBtns = LeftButtonsRef(mfd);
@@ -651,7 +484,7 @@ namespace TacticalMapMFD.UI
             }
             if (slot < 0)
             {
-                Plugin.Log?.LogWarning("[WPN] No free VirtualMFD bezel slot available for 'WPN' panel.");
+                Plugin.Log?.LogWarning($"{logTag} No free VirtualMFD bezel slot available for '{tabLabel}' panel.");
                 return;
             }
 
@@ -660,7 +493,7 @@ namespace TacticalMapMFD.UI
             Button btn = btns[slot];
 
             GameObject cloneGo = UnityEngine.Object.Instantiate(palaScreen.gameObject, palaScreen.transform.parent);
-            cloneGo.name = "TacticalMapMFD_WPN_Panel";
+            cloneGo.name = goName;
 
             var clonedScreen = cloneGo.GetComponent<MFDScreen>();
             if (clonedScreen == null)
@@ -670,14 +503,14 @@ namespace TacticalMapMFD.UI
             }
 
             clonedScreen.virtualMFD = mfd;
-            clonedScreen.shortName = WpnPanel.TabLabel;
+            clonedScreen.shortName = tabLabel;
             var btnTmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
             if (btnTmp != null) clonedScreen.label = btnTmp;
 
             Image btnHighlight = FindButtonHighlightImage(btn, palaScreen.highlight);
             if (btnHighlight != null) clonedScreen.highlight = btnHighlight;
 
-            WpnPanel.BuildPanel(clonedScreen);
+            buildAction?.Invoke(clonedScreen);
 
             while (screens.Count <= slot) screens.Add(null);
             screens[slot] = clonedScreen;
@@ -694,7 +527,7 @@ namespace TacticalMapMFD.UI
             }
 
             mfd.SetupButtons();
-            CopyNativeButtonStyle(btn, btns, WpnPanel.TabLabel);
+            CopyNativeButtonStyle(btn, btns, tabLabel);
             btn.enabled = true;
             btn.interactable = true;
             btn.gameObject.SetActive(DynamicMap.mapMaximized);
@@ -703,14 +536,14 @@ namespace TacticalMapMFD.UI
             _entries[pageId] = new ClonedMfdEntry
             {
                 Id = pageId,
-                ShortName = WpnPanel.TabLabel,
+                ShortName = tabLabel,
                 IsLeft = isLeft,
                 SlotIndex = slot,
                 Button = btn,
                 Screen = clonedScreen
             };
 
-            Plugin.Log?.LogInfo($"[WPN] Installed native MFD 'WPN' panel -> {(isLeft ? "L" : "R")}[{slot}].");
+            Plugin.Log?.LogInfo($"{logTag} Installed native MFD '{tabLabel}' panel -> {(isLeft ? "L" : "R")}[{slot}].");
         }
 
         // ==================== 5. EXTERNAL API PAGES ====================

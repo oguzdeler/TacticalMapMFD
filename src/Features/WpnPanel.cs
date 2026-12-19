@@ -56,6 +56,8 @@ namespace TacticalMapMFD.Features
 
         private static readonly AccessTools.FieldRef<Weapon, Hardpoint> WeaponHardpointRef =
             AccessTools.FieldRefAccess<Weapon, Hardpoint>("hardpoint");
+        private static readonly AccessTools.FieldRef<WeaponStation, int> WeaponIndexRef =
+            AccessTools.FieldRefAccess<WeaponStation, int>("weaponIndex");
         private static readonly AccessTools.FieldRef<MountedMissile, BayDoor[]> MissileBayDoorsRef =
             AccessTools.FieldRefAccess<MountedMissile, BayDoor[]>("bayDoors");
         private static readonly FieldInfo OnStationChangedField =
@@ -1285,11 +1287,42 @@ namespace TacticalMapMFD.Features
                     _jettisonedPods.Remove(hp);
                 }
 
-                if (!w.gameObject.activeSelf)
+                // MountedMissile.Rearm activates only the specific missile GameObject being reloaded;
+                // avoid showing still-empty missile meshes on partially rearmed pylons.
+                if (!(w is MountedMissile) && !w.gameObject.activeSelf)
                     w.gameObject.SetActive(true);
-                if (w is JammingPod && !w.enabled)
-                    w.enabled = false; // JammingPod stays disabled until fired
+                if (!(w is JammingPod) && !w.enabled)
+                    w.enabled = true;
             }
+        }
+
+        /// <summary>
+        /// Keeps WeaponStation.weaponIndex pointed at the first loaded, attached mount (or Weapons.Count
+        /// when empty). Prevents negative/stale indices when jettisoned stations are reloaded by vanilla
+        /// or mods such as Ace Combat Style Reloads / Airborne Resupply.
+        /// </summary>
+        internal static void SyncWeaponIndex(WeaponStation st)
+        {
+            if (st == null || st.Weapons == null || st.Weapons.Count == 0)
+                return;
+
+            Weapon first = st.Weapons[0];
+            if (!(first is MountedMissile) && !(first is MountedUnit) && !(first is MountedJATO))
+                return;
+
+            int idx = st.Weapons.Count;
+            for (int i = 0; i < st.Weapons.Count; i++)
+            {
+                Weapon w = st.Weapons[i];
+                if (w != null && w.GetAmmoLoaded() > 0 && w.IsAttached())
+                {
+                    idx = i;
+                    break;
+                }
+            }
+
+            try { WeaponIndexRef(st) = idx; }
+            catch { }
         }
 
         private static void SelectStation(byte stationNum)
@@ -1452,6 +1485,7 @@ namespace TacticalMapMFD.Features
             }
 
             st.AccountAmmo();
+            SyncWeaponIndex(st);
             st.Updated();
             if (st.Ammo <= 0)
                 _savedPresets.Remove(stationNum);

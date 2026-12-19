@@ -7,6 +7,7 @@ using System.Reflection;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using TacticalMapMFD.Api;
+using TacticalMapMFD.Core;
 using TacticalMapMFD.UI;
 using TMPro;
 using UnityEngine;
@@ -784,13 +785,9 @@ namespace TacticalMapMFD.Compat
             var map = SceneSingleton<DynamicMap>.i;
             if (map != null)
             {
-                const BindingFlags pFlags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-                var stationaryField = typeof(DynamicMap).GetField("stationaryOffset", pFlags);
-                var posField = typeof(DynamicMap).GetField("positionOffset", pFlags);
-                var followField = typeof(DynamicMap).GetField("followingCamera", pFlags);
-                Vector2 stationary = stationaryField?.GetValue(map) is Vector2 sv ? sv : Vector2.zero;
-                posField?.SetValue(map, -stationary);
-                followField?.SetValue(map, false);
+                Vector2 stationary = MapAccess.StationaryOffset(map);
+                MapAccess.PositionOffset(map) = -stationary;
+                MapAccess.FollowingCamera(map) = false;
             }
             Emit("map_center", "ap_map_center", "true");
         }
@@ -800,9 +797,7 @@ namespace TacticalMapMFD.Compat
             var map = SceneSingleton<DynamicMap>.i;
             if (map != null)
             {
-                const BindingFlags pFlags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
-                var posField = typeof(DynamicMap).GetField("positionOffset", pFlags);
-                posField?.SetValue(map, Vector2.zero);
+                MapAccess.PositionOffset(map) = Vector2.zero;
                 map.CenterMap();
             }
             Emit("map_aircraft", "ap_map_aircraft", "true");

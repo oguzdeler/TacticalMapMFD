@@ -41,12 +41,6 @@ namespace TacticalMapMFD.UI
         {
             if (src == null) return new MfdTextStyleSpec();
             float rawSize = src.fontSize;
-            float scaleY = 1f;
-            if (src.transform != null)
-            {
-                float sy = Mathf.Abs(src.transform.lossyScale.y);
-                if (sy > 0.01f && sy < 10f) scaleY = sy;
-            }
             // If a vanilla TMP lives under a scaled container, don't blindly blow up font size on our 1.0-scale controls.
             float effective = Mathf.Clamp(rawSize, 8f, maxFontSize);
             return new MfdTextStyleSpec

@@ -19,7 +19,7 @@ namespace TacticalMapMFD
     {
         public const string PluginGuid = "com.nuclearoption.tacticalmapmfd";
         public const string PluginName = "Tactical Map MFD";
-        public const string PluginVersion = "1.0.0";
+        public const string PluginVersion = "1.1.0";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;

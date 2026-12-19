@@ -76,7 +76,7 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 ## Installation
 
 1. Install **BepInEx 5** for Nuclear Option.
-2. Download `TacticalMapMFD-v1.0.0.zip` from the latest release and extract `TacticalMapMFD.dll` into `<Nuclear Option>/BepInEx/plugins/TacticalMapMFD/`.
+2. Download `TacticalMapMFD-v1.1.0.zip` from the latest release and extract `TacticalMapMFD.dll` into `<Nuclear Option>/BepInEx/plugins/TacticalMapMFD/`.
 
 ## Building from Source
 
