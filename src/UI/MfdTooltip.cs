@@ -68,11 +68,14 @@ namespace TacticalMapMFD.UI
             EnsureResources();
 
             _content.text = _active.Text;
-            Vector2 size = _style.CalcSize(_content);
             float padX = 10f;
-            float padY = 6f;
-            float w = Mathf.Min(size.x + padX * 2f, 340f);
-            float h = size.y + padY * 2f;
+            float padY = 8f;
+            float maxTextW = 320f;
+            Vector2 rawSize = _style.CalcSize(_content);
+            float textW = Mathf.Min(rawSize.x + 4f, maxTextW);
+            float textH = _style.CalcHeight(_content, textW);
+            float w = textW + padX * 2f;
+            float h = Mathf.Max(26f, textH + padY * 2f);
 
             Vector2 mouse = Input.mousePosition;
             float x = mouse.x + 14f;

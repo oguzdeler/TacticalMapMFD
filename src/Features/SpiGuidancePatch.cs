@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -6,8 +7,10 @@ namespace TacticalMapMFD.Features
 {
     /// <summary>
     /// Guides laser- and optical-seeking munitions fired by the player aircraft toward the
-    /// active TGP/GPS designated SPI coordinate when no game Unit is locked (or while the
-    /// TGP laser designator is armed for laser-guided munitions).
+    /// active TGP/GPS designated SPI coordinate:
+    ///   - Laser seekers follow the live SPI ONLY while the TGP laser designator is armed (ON).
+    ///   - Optical seekers snapshot the SPI once at launch (fire-and-forget) so changing the
+    ///     designated target later never redirects already-fired optical munitions.
     /// </summary>
     internal static class SpiGuidancePatch
     {
@@ -16,28 +19,68 @@ namespace TacticalMapMFD.Features
         private static readonly FieldInfo LaserKnownPosField = AccessTools.Field(typeof(LaserSeeker), "knownPos");
         private static readonly FieldInfo OpticalKnownPosField = AccessTools.Field(typeof(OpticalSeeker), "knownPos");
 
+        private static readonly Dictionary<int, GlobalPosition> _opticalSnapshots = new Dictionary<int, GlobalPosition>(32);
+        private static readonly HashSet<int> _opticalSeenNoSpi = new HashSet<int>();
+        private static float _nextPruneTime;
+
         public static void ApplySpiGuidance(MissileSeeker seeker, bool isLaser)
         {
-            if (seeker == null || !TgpPanel.HasDesignatedSpi) return;
+            if (seeker == null) return;
             if (!GameManager.GetLocalAircraft(out Aircraft localAc) || localAc == null) return;
 
             var missile = MissileField?.GetValue(seeker) as Missile;
             if (missile == null || missile.owner != localAc) return;
 
+            if (Time.unscaledTime >= _nextPruneTime)
+            {
+                _nextPruneTime = Time.unscaledTime + 15f;
+                if (_opticalSnapshots.Count > 64) _opticalSnapshots.Clear();
+                if (_opticalSeenNoSpi.Count > 128) _opticalSeenNoSpi.Clear();
+            }
+
+            if (isLaser)
+            {
+                // Laser-guided munitions MUST ONLY guide when the laser is actively ON.
+                if (!TgpPanel.IsLaserActive || !TgpPanel.HasDesignatedSpi)
+                    return;
+
+                GlobalPosition spi = TgpPanel.DesignatedSpi;
+                if (LaserKnownPosField != null)
+                    LaserKnownPosField.SetValue(seeker, spi);
+                missile.SetAimpoint(spi, Vector3.zero);
+                return;
+            }
+
+            // Optical munitions: snapshot once at launch (fire-and-forget), never redirect mid-flight.
             var targetUnit = TargetUnitField?.GetValue(seeker) as Unit;
-            bool shouldGuide = isLaser
-                ? (TgpPanel.IsLaserActive || targetUnit == null || targetUnit.disabled)
-                : (targetUnit == null || targetUnit.disabled);
+            if (targetUnit != null && !targetUnit.disabled)
+                return;
 
-            if (!shouldGuide) return;
+            int id = missile.GetInstanceID();
+            if (!_opticalSnapshots.TryGetValue(id, out GlobalPosition lockedPos))
+            {
+                if (_opticalSeenNoSpi.Contains(id))
+                    return;
 
-            GlobalPosition spi = TgpPanel.DesignatedSpi;
-            if (isLaser && LaserKnownPosField != null)
-                LaserKnownPosField.SetValue(seeker, spi);
-            else if (!isLaser && OpticalKnownPosField != null && seeker is OpticalSeeker)
-                OpticalKnownPosField.SetValue(seeker, spi);
+                if (!TgpPanel.HasDesignatedSpi)
+                {
+                    _opticalSeenNoSpi.Add(id);
+                    return;
+                }
 
-            missile.SetAimpoint(spi, Vector3.zero);
+                lockedPos = TgpPanel.DesignatedSpi;
+                _opticalSnapshots[id] = lockedPos;
+            }
+
+            if (OpticalKnownPosField != null && seeker is OpticalSeeker)
+                OpticalKnownPosField.SetValue(seeker, lockedPos);
+            missile.SetAimpoint(lockedPos, Vector3.zero);
+        }
+
+        public static void ClearCache()
+        {
+            _opticalSnapshots.Clear();
+            _opticalSeenNoSpi.Clear();
         }
     }
 

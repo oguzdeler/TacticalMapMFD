@@ -303,6 +303,7 @@ namespace TacticalMapMFD.Features
         {
             _hasPointLock = false;
             _trackedUnit = null;
+            _hasDesignatedSpi = false;
             _trackMode = TgpTrackMode.Area;
             if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
             {
@@ -316,13 +317,40 @@ namespace TacticalMapMFD.Features
         {
             var hud = SceneSingleton<CombatHUD>.i;
 
-            if (_trackedUnit != null && !_trackedUnit.disabled)
+            // Toggle OFF if already designated and user clicks DSG again
+            if (_hasDesignatedSpi)
             {
-                hud?.SelectUnit(_trackedUnit);
-                SetDesignatedSpi(_trackedUnit.GlobalPosition(), _trackedUnit.unitName);
+                ClearDesignatedSpi();
+                RefreshButtons();
                 return;
             }
 
+            // In POINT mode, ALWAYS designate the locked ground point (never hijack to a nearby unit)
+            if (_trackMode == TgpTrackMode.Point)
+            {
+                if (_hasPointLock)
+                {
+                    SetDesignatedSpi(_lockedPoint, "TGP SPI");
+                }
+                else if (RaycastCrosshair(out GlobalPosition ptHit, out _))
+                {
+                    _lockedPoint = ptHit;
+                    _hasPointLock = true;
+                    SetDesignatedSpi(ptHit, "TGP SPI");
+                }
+                RefreshButtons();
+                return;
+            }
+
+            if (_trackMode == TgpTrackMode.MovingTrack && _trackedUnit != null && !_trackedUnit.disabled)
+            {
+                hud?.SelectUnit(_trackedUnit);
+                SetDesignatedSpi(_trackedUnit.GlobalPosition(), _trackedUnit.unitName);
+                RefreshButtons();
+                return;
+            }
+
+            // AREA mode: prefer unit near crosshair, otherwise designate ground point
             Unit nearest = FindNearestUnitToCrosshair(180f);
             if (nearest != null)
             {
@@ -334,18 +362,12 @@ namespace TacticalMapMFD.Features
                 return;
             }
 
-            // Designate ANY ground/location point even when no game Unit exists
             if (RaycastCrosshair(out GlobalPosition hitPos, out _))
             {
                 _lockedPoint = hitPos;
                 _hasPointLock = true;
                 _trackMode = TgpTrackMode.Point;
                 SetDesignatedSpi(hitPos, "TGP SPI");
-                RefreshButtons();
-            }
-            else if (_hasPointLock)
-            {
-                SetDesignatedSpi(_lockedPoint, "TGP SPI");
                 RefreshButtons();
             }
         }
@@ -555,16 +577,27 @@ namespace TacticalMapMFD.Features
 
             if (slewDelta.sqrMagnitude > 0.0001f)
             {
-                // Slewing breaks moving track back to area stabilize
-                if (_trackMode != TgpTrackMode.Area)
+                _yawDeg = (_yawDeg + slewDelta.x) % 360f;
+                _pitchDeg = Mathf.Clamp(_pitchDeg - slewDelta.y, -25f, 89f);
+
+                if (_trackMode == TgpTrackMode.MovingTrack)
                 {
+                    // Slewing breaks moving unit track back to area stabilize
                     _trackMode = TgpTrackMode.Area;
                     _hasPointLock = false;
                     _trackedUnit = null;
                     RefreshButtons();
                 }
-                _yawDeg = (_yawDeg + slewDelta.x) % 360f;
-                _pitchDeg = Mathf.Clamp(_pitchDeg - slewDelta.y, -25f, 89f);
+                else if (_trackMode == TgpTrackMode.Point)
+                {
+                    // In POINT mode, slewing moves the locked point without breaking lock
+                    _camGo.transform.rotation = Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
+                    if (RaycastCrosshair(out GlobalPosition movedPt, out _))
+                    {
+                        _lockedPoint = movedPt;
+                        _hasPointLock = true;
+                    }
+                }
             }
 
             // Lock/designate shortcut

@@ -386,6 +386,17 @@ namespace TacticalMapMFD.UI
 
                 var captured = f;
                 btn.onClick.AddListener(() => TacticalMapApi.NotifyFormEvent(def.formId, captured.id, "onClick", captured.onClick, captured.label, captured.payload));
+                string tip = captured.id switch
+                {
+                    "terrain_van" => "Use default vanilla tactical map terrain colors.",
+                    "terrain_carto" => "Apply high-readability cartographic terrain palette.",
+                    "terrain_night" => "Apply low-glare night MFD terrain palette.",
+                    "terrain_hicon" => "Apply high-contrast terrain palette.",
+                    "base_fix" => "Prevent airbase clicks from accidentally targeting units inside the base.",
+                    "all_bases" => "Show non-friendly bases on the tactical map and NAV switcher.",
+                    _ => null
+                };
+                MfdTooltip.Attach(btn.gameObject, tip);
                 _controls[f.id] = new MfdRenderedControl { Id = f.id, StylePreset = f.stylePreset, FrameImage = frameImg, Label = tmp, Style = style };
             }
         }
@@ -464,33 +475,37 @@ namespace TacticalMapMFD.UI
 
             buildAction?.Invoke(clonedScreen);
 
-            // Auto-position panel on the SAME side as its bezel button using a VANILLA reference screen
+            // Enforce panel side relative to its bezel button:
+            //   left button  -> panel grows LEFT  (pivot.x = 1, drawn left of left bezel)
+            //   right button -> panel grows RIGHT (pivot.x = 0, drawn right of right bezel)
             if (clonedScreen.displayPanel != null)
             {
+                var dp = clonedScreen.displayPanel.transform as RectTransform;
                 MFDScreen vanillaRef = screens.FirstOrDefault(s => s != null && s != clonedScreen && !s.name.StartsWith("TacticalMapMFD_") && s.displayPanel != null);
                 if (vanillaRef != null && clonedScreen.transform.parent != vanillaRef.transform.parent)
                     clonedScreen.transform.SetParent(vanillaRef.transform.parent, false);
 
-                if (isLeft != palaOnLeft)
+                if (dp != null)
                 {
-                    var dp = clonedScreen.displayPanel.transform as RectTransform;
+                    float targetAnchorX = isLeft ? 0f : 1f;
+                    float targetPivotX = isLeft ? 1f : 0f;
+                    float sideGap = isLeft ? -12f : 12f;
                     var refRt = vanillaRef != null ? vanillaRef.displayPanel.transform as RectTransform : null;
-                    if (dp != null && refRt != null)
+                    if (refRt != null && isLeft != palaOnLeft)
                     {
-                        dp.anchorMin = new Vector2(refRt.anchorMin.x, dp.anchorMin.y);
-                        dp.anchorMax = new Vector2(refRt.anchorMax.x, dp.anchorMax.y);
-                        dp.pivot = new Vector2(refRt.pivot.x, dp.pivot.y);
-                        dp.anchoredPosition = new Vector2(refRt.anchoredPosition.x, dp.anchoredPosition.y);
+                        dp.anchorMin = new Vector2(targetAnchorX, dp.anchorMin.y);
+                        dp.anchorMax = new Vector2(targetAnchorX, dp.anchorMax.y);
+                        dp.pivot = new Vector2(targetPivotX, dp.pivot.y);
+                        dp.anchoredPosition = new Vector2(Mathf.Abs(refRt.anchoredPosition.x) * (isLeft ? -1f : 1f) + sideGap, dp.anchoredPosition.y);
                     }
-                    else if (dp != null)
+                    else if (isLeft != palaOnLeft)
                     {
-                        float oldMinX = dp.anchorMin.x;
-                        float oldMaxX = dp.anchorMax.x;
-                        dp.anchorMin = new Vector2(1f - oldMaxX, dp.anchorMin.y);
-                        dp.anchorMax = new Vector2(1f - oldMinX, dp.anchorMax.y);
-                        dp.pivot = new Vector2(1f - dp.pivot.x, dp.pivot.y);
-                        dp.anchoredPosition = new Vector2(-dp.anchoredPosition.x, dp.anchoredPosition.y);
+                        dp.anchorMin = new Vector2(targetAnchorX, dp.anchorMin.y);
+                        dp.anchorMax = new Vector2(targetAnchorX, dp.anchorMax.y);
+                        dp.pivot = new Vector2(targetPivotX, dp.pivot.y);
+                        dp.anchoredPosition = new Vector2(isLeft ? -Mathf.Abs(dp.anchoredPosition.x) : Mathf.Abs(dp.anchoredPosition.x), dp.anchoredPosition.y);
                     }
+                    clonedScreen.transform.SetAsLastSibling();
                 }
             }
 
@@ -701,6 +716,7 @@ namespace TacticalMapMFD.UI
                 _eventsSubscribed = false;
             }
             MfdPointerShield.Reset();
+            SpiGuidancePatch.ClearCache();
             CleanupEntries();
             _mfd = null;
         }
