@@ -18,7 +18,7 @@ Use placeholders `<game>` and `<repo>` in docs, code comments, and commit messag
 ## Project snapshot
 
 - **Plugin:** `Tactical Map MFD` (`com.nuclearoption.tacticalmapmfd`)
-- **Version:** `1.1.0` (`TacticalMapMFD.csproj`, `src/Plugin.cs`, `README.md`)
+- **Version:** `1.2.0-rc.1` (`TacticalMapMFD.csproj`, `src/Plugin.cs`, `README.md`)
 - **Public API:** `ApiVersion = 2` (`src/Api/TacticalMapApi.cs`)
 - **Target:** Nuclear Option (Unity 6 Mono, `net48`, `LangVersion=latest`, `Nullable=disable`, BepInEx 5 + HarmonyX)
 - **Project file:** `TacticalMapMFD.csproj` (excludes `tools/**`, sets `GenerateDocumentationFile=true`)
@@ -49,10 +49,14 @@ Deploy output: `<game>/BepInEx/plugins/TacticalMapMFD/TacticalMapMFD.dll`.
 | `src/Api/ITacticalMapApi.cs` | 89 | `MapInteractionMode`, API interfaces & DTOs | L1.3 |
 | `src/Api/MfdJsonForm.cs` | 736 | `MfdFormDefinition`, `MfdFormField`, `MfdRenderedControl`, `MfdJsonFormParser`, `MfdJsonFormRenderer` | L1.3 |
 | `src/Api/TacticalMapApi.cs` | 253 | `MfdFormEvent`, `TacticalMapApi` | L1.3 |
+| `src/Core/HudUnitPatch.cs` | 126 | `HudAltitudeUnit`, `HudDistanceUnit`, `HudSpeedUnit`, `HudUnitPatch`, `PatchUnitAltitude`, `PatchUnitDistance`, `PatchUnitSpeed`, `PatchUnitSpeedGround` | L1.7 |
+| `src/Core/MultiplayerGuard.cs` | 80 | `MultiplayerGuard` | L1.5 |
 | `src/Core/MapAccess.cs` | 45 | `MapAccess` | L1.2 |
 | `src/Core/MapInputRouter.cs` | 213 | `MapInputRouter`, `PatchSelectFromMap`, `PatchAirbaseClickIcon`, `PatchSelectUnitIcon`, `PatchMapControlsFallback` | L1.2 |
-| `src/Core/MapZoomBlockPatch.cs` | 63 | `MapZoomBlockPatch`, `PatchCameraChaseStateZoomBlock`, `PatchCameraOrbitStateZoomBlock` | L1.2 |
 | `src/Core/VanillaWorkarounds.cs` | 58 | `VanillaWorkarounds`, `PatchTargetListDeselectAll` | L1.2 |
+| `src/Features/FactionFactoryPatch.cs` | 176 | `FactionFactoryPatch` | L1.5 |
+| `src/Features/SpiGuidancePatch.cs` | 112 | `SpiGuidancePatch` | L1.5 |
+| `src/Features/SpiVanillaHudPatch.cs` | 889 | `SpiVanillaHudPatch`, `PatchHudBombingSpi`, `PatchHudLaserGuidedSpi`, `PatchHudMissileSpi`, `PatchHudBoresightSpi`, `PatchPhysicalHudMissileSpi` | L1.5 |
 | `src/Features/GpsPanel.cs` | 272 | `GpsWaypointData`, `GpsWaypointStore`, `GpsPanel` | L1.5 |
 | `src/Features/MapAirbasesFeature.cs` | 152 | `MapAirbasesFeature`, `DynamicMapMaximizeAirbasesPatch`, `MapToolTipRefreshAirbasePatch` | L1.5 |
 | `src/Features/MapNavInput.cs` | 498 | `MapNavInput` | L1.5 |

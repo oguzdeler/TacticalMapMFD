@@ -128,7 +128,6 @@ Legend: **Blue** = TacticalMapMFD (`src/`, `Compat/`), **Amber** = Nuclear Optio
 | `src/Api/TacticalMapApi.cs` | 253 | `MfdFormEvent`, `TacticalMapApi` | Public API v2 implementation |
 | `src/Core/MapAccess.cs` | 45 | `MapAccess` | Cached Harmony `FieldRef` accessors for `DynamicMap` |
 | `src/Core/MapInputRouter.cs` | 213 | `MapInputRouter`, `PatchSelectFromMap`, `PatchAirbaseClickIcon`, `PatchSelectUnitIcon`, `PatchMapControlsFallback` | Map click/icon routing patches |
-| `src/Core/MapZoomBlockPatch.cs` | 63 | `MapZoomBlockPatch`, `PatchCameraChaseStateZoomBlock`, `PatchCameraOrbitStateZoomBlock` | Blocks camera zoom leak while map is open |
 | `src/Core/VanillaWorkarounds.cs` | 58 | `VanillaWorkarounds`, `PatchTargetListDeselectAll` | Isolated vanilla bug workarounds |
 | `src/Features/GpsPanel.cs` | 272 | `GpsWaypointData`, `GpsWaypointStore`, `GpsPanel` | GPS coordinate target manager & JSON persistence |
 | `src/Features/MapAirbasesFeature.cs` | 152 | `MapAirbasesFeature`, `DynamicMapMaximizeAirbasesPatch`, `MapToolTipRefreshAirbasePatch` | Base status overlay & tooltips (`NoMapAirbases`) |
@@ -170,8 +169,6 @@ Legend: **Blue** = TacticalMapMFD (`src/`, `Compat/`), **Amber** = Nuclear Optio
 | `WeaponManager.PreviousWeaponStation` | `[HarmonyPatch]` | `src/Features/WpnCycleOrderPatch.cs` | Custom cycle order & skip |
 | `WeaponStation.Rearm(int)` | Prefix + Postfix | `src/Features/WpnCycleOrderPatch.cs` | Restores pods & syncs `weaponIndex` |
 | `WeaponStation.SetAmmoLevel(float)` | Prefix + Postfix | `src/Features/WpnCycleOrderPatch.cs` | Restores pods & syncs `weaponIndex` |
-| `CameraChaseState.UpdateState` | `[HarmonyPatch]` | `src/Core/MapZoomBlockPatch.cs` | Blocks `Zoom View`/`FOV` leak while map is open |
-| `CameraOrbitState.Inputs` | `[HarmonyPatch]` | `src/Core/MapZoomBlockPatch.cs` | Blocks `Zoom View`/`FOV` leak while map is open |
 | `VirtualMFD.Start` | `[HarmonyPatch]` | `src/UI/MfdMapShell.cs` | Installs cloned MFD panels & JSON injections |
 
 ## Keeping this current

@@ -1,4 +1,5 @@
 using BepInEx.Configuration;
+using TacticalMapMFD.Core;
 using TacticalMapMFD.Features;
 using TacticalMapMFD.UI;
 using UnityEngine;
@@ -66,6 +67,11 @@ namespace TacticalMapMFD
         public readonly ConfigEntry<bool> EnableNavOverlay;
         public readonly ConfigEntry<float> NavGlideSlopeDegrees;
         public readonly ConfigEntry<float> NavShortFieldLengthMeters;
+
+        // 9. HUD Units
+        public readonly ConfigEntry<HudAltitudeUnit> AltitudeUnit;
+        public readonly ConfigEntry<HudDistanceUnit> DistanceUnit;
+        public readonly ConfigEntry<HudSpeedUnit> SpeedUnit;
 
         public Settings(ConfigFile cfg)
         {
@@ -159,6 +165,16 @@ namespace TacticalMapMFD
                 new ConfigDescription("Runway length threshold below which the SHORT FIELD callout is shown.",
                     new AcceptableValueRange<float>(300f, 2000f)));
 
+            const string units = "9. HUD Units";
+            AltitudeUnit = cfg.Bind(units, "Altitude Unit", HudAltitudeUnit.Meters,
+                "Unit used for altitude readouts (Meters or Feet).");
+            DistanceUnit = cfg.Bind(units, "Distance Unit", HudDistanceUnit.Kilometers,
+                "Unit used for distance/range readouts (Kilometers, NauticalMiles, or Miles).");
+            SpeedUnit = cfg.Bind(units, "Speed Unit", HudSpeedUnit.Kph,
+                "Unit used for speed readouts (Kph, Knots, Mph, or MetersPerSecond).");
+
+            HudUnitPatch.SyncFromSettings(this);
+
             // Live updates for Configuration Manager (F1)
             TerrainMode.SettingChanged += (_, __) => TerrainPalette.ForceReapply();
             TerrainBrightness.SettingChanged += (_, __) => TerrainPalette.ForceReapply();
@@ -168,6 +184,9 @@ namespace TacticalMapMFD
                 MapAirbasesFeature.ApplyToLiveMap();
                 MfdMapShell.RequestImmediateRefresh();
             };
+            AltitudeUnit.SettingChanged += (_, __) => { HudUnitPatch.AltitudeUnit = AltitudeUnit.Value; MfdMapShell.RequestImmediateRefresh(); };
+            DistanceUnit.SettingChanged += (_, __) => { HudUnitPatch.DistanceUnit = DistanceUnit.Value; MfdMapShell.RequestImmediateRefresh(); };
+            SpeedUnit.SettingChanged += (_, __) => { HudUnitPatch.SpeedUnit = SpeedUnit.Value; MfdMapShell.RequestImmediateRefresh(); };
         }
     }
 }

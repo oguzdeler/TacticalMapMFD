@@ -47,6 +47,7 @@ namespace TacticalMapMFD.UI
         private static bool _needsInstall;
         private static bool _tgtInjected;
         private static bool _mapInjected;
+        private static bool _hudInjected;
         private static bool _eventsSubscribed;
         private static float _nextRefreshTime;
 
@@ -84,6 +85,39 @@ namespace TacticalMapMFD.UI
             ""fields"": [
                 { ""id"": ""base_fix"",  ""type"": ""toggle"", ""label"": ""BASE FIX"",  ""stylePreset"": ""map_toggle"", ""onClick"": ""toggle_base_fix"" },
                 { ""id"": ""all_bases"", ""type"": ""toggle"", ""label"": ""ALL BASES"", ""stylePreset"": ""map_toggle"", ""onClick"": ""toggle_all_bases"" }
+            ]
+        }";
+
+        private const string HudAltUnitsJson = @"{
+            ""formId"": ""tacticalmap.hud.alt"",
+            ""target"": ""hud"",
+            ""clearContainer"": true,
+            ""fields"": [
+                { ""id"": ""alt_m"",  ""type"": ""toggle"", ""label"": ""M"",  ""stylePreset"": ""map_toggle"", ""onClick"": ""set_alt_unit"", ""payload"": ""Meters"" },
+                { ""id"": ""alt_ft"", ""type"": ""toggle"", ""label"": ""FT"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_alt_unit"", ""payload"": ""Feet"" }
+            ]
+        }";
+
+        private const string HudDistUnitsJson = @"{
+            ""formId"": ""tacticalmap.hud.dist"",
+            ""target"": ""hud"",
+            ""clearContainer"": true,
+            ""fields"": [
+                { ""id"": ""dist_km"", ""type"": ""toggle"", ""label"": ""KM"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_dist_unit"", ""payload"": ""Kilometers"" },
+                { ""id"": ""dist_nm"", ""type"": ""toggle"", ""label"": ""NM"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_dist_unit"", ""payload"": ""NauticalMiles"" },
+                { ""id"": ""dist_mi"", ""type"": ""toggle"", ""label"": ""MI"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_dist_unit"", ""payload"": ""Miles"" }
+            ]
+        }";
+
+        private const string HudSpeedUnitsJson = @"{
+            ""formId"": ""tacticalmap.hud.spd"",
+            ""target"": ""hud"",
+            ""clearContainer"": true,
+            ""fields"": [
+                { ""id"": ""spd_kph"", ""type"": ""toggle"", ""label"": ""KPH"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""Kph"" },
+                { ""id"": ""spd_kt"",  ""type"": ""toggle"", ""label"": ""KT"",  ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""Knots"" },
+                { ""id"": ""spd_mph"", ""type"": ""toggle"", ""label"": ""MPH"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""Mph"" },
+                { ""id"": ""spd_ms"",  ""type"": ""toggle"", ""label"": ""M/S"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""MetersPerSecond"" }
             ]
         }";
 
@@ -141,9 +175,31 @@ namespace TacticalMapMFD.UI
                     RefreshInjectedStates();
                     break;
 
-                case "toggle_ldg_guide":
-                    Plugin.Cfg.AlwaysShowLandingGuidance.Value = !Plugin.Cfg.AlwaysShowLandingGuidance.Value;
-                    RefreshInjectedStates();
+                case "set_alt_unit":
+                    if (Enum.TryParse(evt.Payload, true, out HudAltitudeUnit altU))
+                    {
+                        Plugin.Cfg.AltitudeUnit.Value = altU;
+                        HudUnitPatch.AltitudeUnit = altU;
+                        RefreshInjectedStates();
+                    }
+                    break;
+
+                case "set_dist_unit":
+                    if (Enum.TryParse(evt.Payload, true, out HudDistanceUnit distU))
+                    {
+                        Plugin.Cfg.DistanceUnit.Value = distU;
+                        HudUnitPatch.DistanceUnit = distU;
+                        RefreshInjectedStates();
+                    }
+                    break;
+
+                case "set_spd_unit":
+                    if (Enum.TryParse(evt.Payload, true, out HudSpeedUnit spdU))
+                    {
+                        Plugin.Cfg.SpeedUnit.Value = spdU;
+                        HudUnitPatch.SpeedUnit = spdU;
+                        RefreshInjectedStates();
+                    }
                     break;
             }
         }
@@ -200,6 +256,7 @@ namespace TacticalMapMFD.UI
             // Inject JSON-driven controls into TGT, MAP, and HUD once each singleton is ready
             if (!_tgtInjected) TryInjectTgtBoxButton();
             if (!_mapInjected) TryInjectMapOptionsButtons();
+            if (!_hudInjected) TryInjectHudUnitsRow();
             // LDG GUIDE removed from HUD OPTIONS; controlled from NAV panel
 
             if (_mfd != null && _needsInstall && MfdTheme.HasCapturedTargetSelector)
@@ -389,7 +446,7 @@ namespace TacticalMapMFD.UI
             rt.anchorMax = new Vector2(1f, 0f);
             rt.pivot = new Vector2(0.5f, 0f);
             rt.anchoredPosition = new Vector2(0f, bottomOffset);
-            rt.sizeDelta = new Vector2(-14f, 48f);
+            rt.sizeDelta = new Vector2(-14f, sectionName.StartsWith("TacticalMapMFD_Hud", StringComparison.Ordinal) ? 30f : 48f);
 
             var bg = go.AddComponent<Image>();
             bg.sprite = MfdTheme.ButtonFillSprite;
@@ -455,7 +512,7 @@ namespace TacticalMapMFD.UI
                 brt.anchorMax = new Vector2(0f, 0.5f);
                 brt.pivot = new Vector2(0f, 0.5f);
                 brt.anchoredPosition = new Vector2(leftArea + i * (w + gap), 0f);
-                brt.sizeDelta = new Vector2(w, 30f);
+                brt.sizeDelta = new Vector2(w, sectionName.StartsWith("TacticalMapMFD_Hud", StringComparison.Ordinal) ? 22f : 30f);
 
                 var captured = f;
                 btn.onClick.AddListener(() => TacticalMapApi.NotifyFormEvent(def.formId, captured.id, "onClick", captured.onClick, captured.label, captured.payload));
@@ -467,11 +524,63 @@ namespace TacticalMapMFD.UI
                     "terrain_hicon" => "Apply high-contrast terrain palette.",
                     "base_fix" => "Prevent airbase clicks from accidentally targeting units inside the base.",
                     "all_bases" => "Show non-friendly bases on the tactical map and NAV switcher.",
+                    "alt_m" => "Display altitude in meters (m).",
+                    "alt_ft" => "Display altitude in feet (ft).",
+                    "dist_km" => "Display distance/range in kilometers and meters (km / m).",
+                    "dist_nm" => "Display distance/range in nautical miles and yards (nm / yd).",
+                    "dist_mi" => "Display distance/range in statute miles and feet (mi / ft).",
+                    "spd_kph" => "Display speed in kilometers per hour (km/h).",
+                    "spd_kt" => "Display speed in knots (kt).",
+                    "spd_mph" => "Display speed in miles per hour (mph).",
+                    "spd_ms" => "Display speed in meters per second (m/s).",
                     _ => null
                 };
                 MfdTooltip.Attach(btn.gameObject, tip);
                 _controls[f.id] = new MfdRenderedControl { Id = f.id, StylePreset = f.stylePreset, FrameImage = frameImg, Label = tmp, Style = style };
             }
+        }
+
+        // ==================== 3. HUD PANEL: 'UNITS' (METRIC / IMPERIAL) ====================
+        private static void TryInjectHudUnitsRow()
+        {
+            var hudOpts = SceneSingleton<HUDOptions>.i;
+            if (hudOpts == null || hudOpts.screen == null || hudOpts.screen.displayPanel == null)
+                return;
+
+            Transform panel = hudOpts.screen.displayPanel.transform;
+            if (panel.Find("TacticalMapMFD_HudAltSection") != null)
+            {
+                _hudInjected = true;
+                return;
+            }
+
+            MfdTheme.CaptureFromLiveUi(_mfd);
+            if (!MfdTheme.HasCapturedMapOptions) return;
+
+            // Extend HUD OPTIONS downward so ALT / DIST / SPEED sit cleanly below SHIPS with zero overlap
+            var panelRt = panel as RectTransform;
+            if (panelRt != null)
+            {
+                const float extraHeight = 112f; // 3 * 30f rows + 2 * 4f gaps + 14f padding
+                if (Mathf.Approximately(panelRt.anchorMin.y, panelRt.anchorMax.y))
+                {
+                    float oldPivotY = panelRt.pivot.y;
+                    panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, panelRt.sizeDelta.y + extraHeight);
+                    // Keep the top edge (HUD OPTIONS title) anchored at the same vertical position
+                    float shiftY = -extraHeight * (1f - oldPivotY);
+                    panelRt.anchoredPosition = new Vector2(panelRt.anchoredPosition.x, panelRt.anchoredPosition.y + shiftY);
+                }
+                else
+                {
+                    panelRt.offsetMin = new Vector2(panelRt.offsetMin.x, panelRt.offsetMin.y - extraHeight);
+                }
+            }
+
+            BuildMapJsonRow(panel, "TacticalMapMFD_HudAltSection", "ALT", 78f, HudAltUnitsJson);
+            BuildMapJsonRow(panel, "TacticalMapMFD_HudDistSection", "DIST", 44f, HudDistUnitsJson);
+            BuildMapJsonRow(panel, "TacticalMapMFD_HudSpdSection", "SPEED", 10f, HudSpeedUnitsJson);
+            _hudInjected = true;
+            Plugin.Log?.LogInfo("[UI] Injected ALT / DIST / SPEED unit selector rows into HUD OPTIONS.");
         }
 
         // ==================== 4. CLONED PALA PANELS (TEMPLATE / AP / WPN) ====================
@@ -690,7 +799,15 @@ namespace TacticalMapMFD.UI
             SetCtrl("base_fix", "BASE FIX", Plugin.Cfg.FixBaseSelectionConflict.Value);
             SetCtrl("all_bases", "ALL BASES", Plugin.Cfg.ShowAllFactionBases.Value);
 
-            bool ldg = Plugin.Cfg.AlwaysShowLandingGuidance.Value;
+            SetCtrl("alt_m", "M", HudUnitPatch.AltitudeUnit == HudAltitudeUnit.Meters);
+            SetCtrl("alt_ft", "FT", HudUnitPatch.AltitudeUnit == HudAltitudeUnit.Feet);
+            SetCtrl("dist_km", "KM", HudUnitPatch.DistanceUnit == HudDistanceUnit.Kilometers);
+            SetCtrl("dist_nm", "NM", HudUnitPatch.DistanceUnit == HudDistanceUnit.NauticalMiles);
+            SetCtrl("dist_mi", "MI", HudUnitPatch.DistanceUnit == HudDistanceUnit.Miles);
+            SetCtrl("spd_kph", "KPH", HudUnitPatch.SpeedUnit == HudSpeedUnit.Kph);
+            SetCtrl("spd_kt", "KT", HudUnitPatch.SpeedUnit == HudSpeedUnit.Knots);
+            SetCtrl("spd_mph", "MPH", HudUnitPatch.SpeedUnit == HudSpeedUnit.Mph);
+            SetCtrl("spd_ms", "M/S", HudUnitPatch.SpeedUnit == HudSpeedUnit.MetersPerSecond);
         }
 
         private static void SetCtrl(string id, string text, bool enabled)
@@ -778,6 +895,7 @@ namespace TacticalMapMFD.UI
             _hookedButtons.Clear();
             _tgtInjected = false;
             _mapInjected = false;
+            _hudInjected = false;
         }
 
         public static void Cleanup()

@@ -1,4 +1,5 @@
 using HarmonyLib;
+using TacticalMapMFD.Features;
 using UnityEngine;
 
 namespace TacticalMapMFD.Core
@@ -52,6 +53,17 @@ namespace TacticalMapMFD.Core
                 }
 
                 __instance.RemoveAll();
+            }
+        }
+
+        // Clear TGP/GPS designated SPI when the player cancels all targets (e.g. hold Mouse 5).
+        [HarmonyPatch(typeof(CombatHUD), nameof(CombatHUD.DeselectAll))]
+        internal static class PatchCombatHudDeselectAllSpi
+        {
+            private static void Postfix()
+            {
+                if (TgpPanel.HasDesignatedSpi)
+                    TgpPanel.ClearDesignatedSpi();
             }
         }
     }

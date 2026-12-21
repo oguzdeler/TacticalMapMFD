@@ -65,12 +65,14 @@ namespace TacticalMapMFD.Core
         {
             if (info == null || info.gun) return false;
             if (info.bomb || info.glideBomb || info.laserGuided) return true;
-            if (info.missile)
+            if (info.missile || info.boresight)
             {
                 float a2g = info.effectiveness.antiSurface;
                 float a2a = info.effectiveness.antiAir;
-                // Must have meaningful surface effectiveness and not be primarily an A2A missile
-                return a2g > 0.05f && a2g >= a2a * 0.5f;
+                // Must have meaningful surface effectiveness and not be primarily an A2A weapon
+                if (a2g > 0.05f && a2g >= a2a * 0.5f) return true;
+                // Fallback for unguided rocket pods whose effectiveness table may be sparse
+                if (info.boresight && a2a <= 0.05f && info.targetRequirements.maxRange > 0f) return true;
             }
             return false;
         }

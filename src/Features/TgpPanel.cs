@@ -498,17 +498,39 @@ namespace TacticalMapMFD.Features
             }
         }
 
+        private static readonly RaycastHit[] _rayHits = new RaycastHit[16];
+
         private static bool RaycastCrosshair(out GlobalPosition hitPos, out float distance)
         {
             hitPos = default;
             distance = 0f;
             if (_tgpCam == null) return false;
 
+            Transform selfRoot = null;
+            if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
+                selfRoot = ac.transform.root;
+
             Ray ray = new Ray(_tgpCam.transform.position, _tgpCam.transform.forward);
-            if (Physics.Raycast(ray, out RaycastHit hit, 35000f, PhysicsLayers.Everything))
+            int hitCount = Physics.RaycastNonAlloc(ray, _rayHits, 35000f, PhysicsLayers.Everything, QueryTriggerInteraction.Ignore);
+            float bestDist = float.MaxValue;
+            Vector3 bestPoint = default;
+            bool found = false;
+            for (int i = 0; i < hitCount; i++)
             {
-                hitPos = hit.point.ToGlobalPosition();
-                distance = hit.distance;
+                var h = _rayHits[i];
+                if (h.collider == null || h.distance < 25f) continue;
+                if (selfRoot != null && h.transform.IsChildOf(selfRoot)) continue;
+                if (h.distance < bestDist)
+                {
+                    bestDist = h.distance;
+                    bestPoint = h.point;
+                    found = true;
+                }
+            }
+            if (found)
+            {
+                hitPos = bestPoint.ToGlobalPosition();
+                distance = bestDist;
                 return true;
             }
 
@@ -516,7 +538,7 @@ namespace TacticalMapMFD.Features
             if (ray.direction.y < -0.001f)
             {
                 float t = (Datum.LocalSeaY - ray.origin.y) / ray.direction.y;
-                if (t > 10f && t < 40000f)
+                if (t > 25f && t < 40000f)
                 {
                     Vector3 pt = ray.origin + ray.direction * t;
                     hitPos = pt.ToGlobalPosition();
@@ -584,6 +606,8 @@ namespace TacticalMapMFD.Features
                 _tgpCam.depth = -10f;
                 var mainCam = SceneSingleton<CameraStateManager>.i != null ? SceneSingleton<CameraStateManager>.i.mainCamera : Camera.main;
                 if (mainCam != null) _tgpCam.cullingMask = mainCam.cullingMask;
+                var urpData = _tgpCam.GetUniversalAdditionalCameraData();
+                if (urpData != null) urpData.renderPostProcessing = true;
 
                 SetupTargetCamVolume();
 
@@ -670,6 +694,7 @@ namespace TacticalMapMFD.Features
         {
             if (cam == _tgpCam)
             {
+                RenderSettings.fog = _sensorMode != TgpSensorMode.IR;
                 if (_tgpVolume != null)
                 {
                     _savedVolumeState = _tgpVolume.enabled;
@@ -683,6 +708,7 @@ namespace TacticalMapMFD.Features
         {
             if (cam == _tgpCam)
             {
+                RenderSettings.fog = true;
                 if (_tgpVolume != null)
                     _tgpVolume.enabled = _savedVolumeState;
             }
@@ -897,14 +923,23 @@ namespace TacticalMapMFD.Features
             {
                 try
                 {
-                    RectTransform bg = MapAccess.BackgroundRectTransform(map);
-                    if (bg != null)
+                    // Exact static square map viewport (mapRectTransform == mapScaleMaximized, without the +20px background border)
+                    RectTransform rt = MapAccess.MapRectTransform(map);
+                    if (rt == null) rt = MapAccess.BackgroundRectTransform(map);
+                    if (rt != null)
                     {
-                        bg.GetWorldCorners(_mapCorners);
-                        float xMin = Mathf.Min(_mapCorners[0].x, _mapCorners[2].x);
-                        float xMax = Mathf.Max(_mapCorners[0].x, _mapCorners[2].x);
-                        float yMin = Mathf.Min(_mapCorners[0].y, _mapCorners[2].y);
-                        float yMax = Mathf.Max(_mapCorners[0].y, _mapCorners[2].y);
+                        Canvas canvas = rt.GetComponentInParent<Canvas>();
+                        Camera uiCam = (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
+                            ? canvas.worldCamera
+                            : null;
+
+                        rt.GetWorldCorners(_mapCorners);
+                        Vector2 p0 = RectTransformUtility.WorldToScreenPoint(uiCam, _mapCorners[0]);
+                        Vector2 p2 = RectTransformUtility.WorldToScreenPoint(uiCam, _mapCorners[2]);
+                        float xMin = Mathf.Min(p0.x, p2.x);
+                        float xMax = Mathf.Max(p0.x, p2.x);
+                        float yMin = Mathf.Min(p0.y, p2.y);
+                        float yMax = Mathf.Max(p0.y, p2.y);
                         float w = xMax - xMin;
                         float h = yMax - yMin;
                         if (w > 100f && h > 100f)
