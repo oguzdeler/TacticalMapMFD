@@ -40,8 +40,8 @@ namespace TacticalMapMFD.Features
 
             if (isLaser)
             {
-                // Laser-guided munitions MUST ONLY guide when the laser is actively ON.
-                if (!TgpPanel.IsLaserActive || !TgpPanel.HasDesignatedSpi)
+                // Laser-guided munitions MUST ONLY guide when the laser is actively ON and in aircraft pod range.
+                if (!TgpPanel.IsLaserActive || !TgpPanel.IsLaserInRange || !TgpPanel.HasDesignatedSpi)
                     return;
 
                 GlobalPosition spi = TgpPanel.DesignatedSpi;

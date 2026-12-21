@@ -79,6 +79,7 @@ namespace TacticalMapMFD
             try
             {
                 NavPanel.DrawOverlay();
+                GpsPanel.DrawMapOverlay();
                 TgpPanel.DrawOverlay();
                 MapNavInput.DrawOverlay();
                 RegionSelector.DrawOverlay();
@@ -101,6 +102,7 @@ namespace TacticalMapMFD
                 RegionSelector.Cleanup();
                 MapNavInput.Cleanup();
                 TgpPanel.Cleanup();
+                GpsPanel.Cleanup();
                 NavPanel.Cleanup();
                 MfdTooltip.Cleanup();
                 _harmony?.UnpatchSelf();

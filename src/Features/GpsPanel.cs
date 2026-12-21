@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using BepInEx;
 using TacticalMapMFD.Api;
+using TacticalMapMFD.Core;
 using TacticalMapMFD.UI;
 using TMPro;
 using UnityEngine;
@@ -26,14 +27,18 @@ namespace TacticalMapMFD.Features
     }
 
     /// <summary>
-    /// GPS MFD panel: save, list, slew/goto, and clear coordinate targets with JSON persistence.
+    /// GPS MFD panel: save, list, display on map, designate/override SPI, slew/goto, and clear
+    /// coordinate targets with ground-altitude sampling and JSON persistence.
     /// </summary>
     internal static class GpsPanel
     {
         private const int MaxVisibleRows = 7;
+        private const int MaxNameLength = 14;
 
         private static readonly List<GpsWaypointData> _waypoints = new List<GpsWaypointData>();
+        private static readonly Vector3[] _mapCorners = new Vector3[4];
         private static bool _loaded;
+        private static int _nextSequence = 1;
         private static int _pageOffset;
         private static MFDScreen _screen;
         private static RectTransform _listContainer;
@@ -44,12 +49,51 @@ namespace TacticalMapMFD.Features
         private static TextMeshProUGUI _mapPickLabel;
         private static MfdControlStyleSpec _mapPickStyle;
 
+        // Map overlay resources
+        private static Texture2D _whiteTex;
+        private static GUIStyle _markerLabelStyle;
+        private static GUIContent _labelContent = new GUIContent();
+
         public static bool IsMapPickActive => _mapPickActive && DynamicMap.mapMaximized;
+
+        /// <summary>
+        /// DynamicMap.TryGetCursorCoordinates always returns y = 0.
+        /// Sample the actual terrain/surface elevation at (gp.x, gp.z) so GPS and TGP SPI
+        /// targeting always uses accurate ground/sea altitude.
+        /// </summary>
+        public static GlobalPosition ResolveAltitude(GlobalPosition gp)
+        {
+            Vector3 localXZ = new GlobalPosition(gp.x, 0f, gp.z).ToLocalPosition();
+            float seaY = Datum.LocalSeaY;
+            float bestLocalY = seaY;
+            bool foundSurface = false;
+
+            Ray downRay = new Ray(new Vector3(localXZ.x, seaY + 15000f, localXZ.z), Vector3.down);
+            if (Physics.Raycast(downRay, out RaycastHit hit, 20000f, PhysicsLayers.Everything))
+            {
+                bestLocalY = Mathf.Max(seaY, hit.point.y);
+                foundSurface = true;
+            }
+
+            if (!foundSurface)
+            {
+                var terrain = Terrain.activeTerrain;
+                if (terrain != null)
+                {
+                    float th = terrain.SampleHeight(new Vector3(localXZ.x, 0f, localXZ.z)) + terrain.transform.position.y;
+                    bestLocalY = Mathf.Max(seaY, th);
+                }
+            }
+
+            Vector3 resolvedLocal = new Vector3(localXZ.x, bestLocalY, localXZ.z);
+            return resolvedLocal.ToGlobalPosition();
+        }
 
         public static void CompleteMapPick(GlobalPosition gp)
         {
             _mapPickActive = false;
-            AddTarget(gp, $"PT-{_waypoints.Count + 1:00}");
+            GlobalPosition resolved = ResolveAltitude(gp);
+            AddNumberedTarget(resolved, "PT");
             RefreshMapPickButton();
         }
 
@@ -87,6 +131,24 @@ namespace TacticalMapMFD.Features
             {
                 Plugin.Log?.LogWarning($"[GPS] Failed to load GPS targets: {ex.Message}");
             }
+
+            ReseedSequence();
+        }
+
+        private static void ReseedSequence()
+        {
+            int max = _waypoints.Count;
+            foreach (var wp in _waypoints)
+            {
+                if (string.IsNullOrEmpty(wp?.Name)) continue;
+                int dash = wp.Name.LastIndexOf('-');
+                if (dash >= 0 && dash + 1 < wp.Name.Length)
+                {
+                    if (int.TryParse(wp.Name.Substring(dash + 1), out int n) && n > max)
+                        max = n;
+                }
+            }
+            _nextSequence = max + 1;
         }
 
         private static void SaveStore()
@@ -105,16 +167,38 @@ namespace TacticalMapMFD.Features
             }
         }
 
-        public static void AddTarget(GlobalPosition pos, string label = null)
+        public static string AddNumberedTarget(GlobalPosition pos, string prefix)
         {
             EnsureLoaded();
-            Vector3 v = pos.AsVector3();
-            string name = string.IsNullOrWhiteSpace(label) ? $"WP-{_waypoints.Count + 1:00}" : label.Trim().ToUpperInvariant();
-            if (name.Length > 10) name = name.Substring(0, 10);
+            string cleanPrefix = string.IsNullOrWhiteSpace(prefix) ? "PT" : prefix.Trim().ToUpperInvariant().Replace(' ', '-');
+            string numbered = $"{cleanPrefix}-{_nextSequence:00}";
+            _nextSequence++;
+            return AddTarget(pos, numbered, autoNumberGeneric: false);
+        }
 
-            _waypoints.Add(new GpsWaypointData { Name = name, X = v.x, Y = v.y, Z = v.z });
+        public static string AddTarget(GlobalPosition pos, string label = null, bool autoNumberGeneric = true)
+        {
+            EnsureLoaded();
+
+            // Sample real terrain altitude if caller passed y ~= 0 (e.g. from map coordinates)
+            if (Mathf.Abs(pos.y) < 0.05f)
+                pos = ResolveAltitude(pos);
+
+            Vector3 v = pos.AsVector3();
+            string raw = string.IsNullOrWhiteSpace(label) ? $"PT-{_nextSequence++:00}" : label.Trim().ToUpperInvariant();
+
+            if (autoNumberGeneric && (raw == "TGP PT" || raw == "TGP-PT" || raw == "PT" || raw == "WP"))
+            {
+                raw = $"{raw.Replace(' ', '-')}-{_nextSequence:00}";
+                _nextSequence++;
+            }
+
+            if (raw.Length > MaxNameLength) raw = raw.Substring(0, MaxNameLength);
+
+            _waypoints.Add(new GpsWaypointData { Name = raw, X = v.x, Y = v.y, Z = v.z });
             SaveStore();
             RebuildList();
+            return raw;
         }
 
         public static void ClearAll()
@@ -122,6 +206,7 @@ namespace TacticalMapMFD.Features
             EnsureLoaded();
             _waypoints.Clear();
             _pageOffset = 0;
+            _nextSequence = 1;
             SaveStore();
             RebuildList();
         }
@@ -147,7 +232,7 @@ namespace TacticalMapMFD.Features
             AddBtn(panel, "save_here", "SAVE HERE", "map_toggle", pad, y, halfW, 24f, () =>
             {
                 if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
-                    AddTarget(ac.GlobalPosition(), $"AC-{_waypoints.Count + 1:00}");
+                    AddNumberedTarget(ac.GlobalPosition(), "AC");
             });
             AddBtn(panel, "save_tgt", "SAVE TGT", "laser", pad + halfW + 6f, y, halfW, 24f, SaveCurrentTarget);
             y -= 30f;
@@ -158,9 +243,9 @@ namespace TacticalMapMFD.Features
             pickBtn.onClick.AddListener(() =>
             {
                 _mapPickActive = !_mapPickActive;
-                MfdTooltip.Attach(pickBtn.gameObject, "Arm map pick mode: click any location on the map to save its coordinates.");
-            RefreshMapPickButton();
+                RefreshMapPickButton();
             });
+            MfdTooltip.Attach(pickBtn.gameObject, "Arm map pick mode: click any location on the map to save its coordinates.");
             RefreshMapPickButton();
             AddBtn(panel, "clear_all", "CLEAR ALL", "clear_targets", pad + halfW + 6f, y, halfW, 24f, ClearAll);
             y -= 30f;
@@ -200,7 +285,7 @@ namespace TacticalMapMFD.Features
         {
             if (TgpPanel.TryGetLockedPosition(out GlobalPosition tgpPos))
             {
-                AddTarget(tgpPos, $"TGP-{_waypoints.Count + 1:00}");
+                AddNumberedTarget(tgpPos, "TGP-PT");
                 return;
             }
 
@@ -209,13 +294,29 @@ namespace TacticalMapMFD.Features
             {
                 if (map.selectedIcons[0] is UnitMapIcon umi && umi.unit != null)
                 {
-                    AddTarget(umi.unit.GlobalPosition(), umi.unit.unitName);
+                    AddTarget(umi.unit.GlobalPosition(), umi.unit.unitName, autoNumberGeneric: false);
                     return;
                 }
             }
 
             if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
-                AddTarget(ac.GlobalPosition(), $"WP-{_waypoints.Count + 1:00}");
+                AddNumberedTarget(ac.GlobalPosition(), "WP");
+        }
+
+        private static GlobalPosition GetWaypointPosition(GpsWaypointData wp)
+        {
+            GlobalPosition gp = new GlobalPosition(wp.X, wp.Y, wp.Z);
+            if (Mathf.Abs(wp.Y) < 0.05f)
+            {
+                GlobalPosition resolved = ResolveAltitude(gp);
+                if (Mathf.Abs(resolved.y - wp.Y) > 0.05f)
+                {
+                    wp.Y = resolved.y;
+                    SaveStore();
+                }
+                return resolved;
+            }
+            return gp;
         }
 
         private static void RebuildList()
@@ -265,11 +366,11 @@ namespace TacticalMapMFD.Features
                 var txt = MfdUi.NativeLabel(rowRt, $"RowTxt_{idx}", label, 9.5f, FontStyles.Normal, TextAlignmentOptions.Left, MfdTheme.Ink);
                 PlaceTop(txt.rectTransform, 6f, 0f, w - 122f, rowH);
 
-                // TGT (designate GPS coordinate as SPI target — even without a Unit)
+                // TGT (designate GPS coordinate as SPI target — always overrides any prior target/unit)
                 AddBtn(_listContainer, $"tgt_{idx}", "TGT", "laser", w - 114f, y, 38f, rowH, () =>
                 {
-                    GlobalPosition gp = new GlobalPosition(wp.X, wp.Y, wp.Z);
-                    TgpPanel.SetDesignatedSpi(gp, wp.Name);
+                    GlobalPosition gp = GetWaypointPosition(wp);
+                    TgpPanel.SetDesignatedSpi(gp, wp.Name, clearUnitTarget: true);
                     if (TgpPanel.IsActive)
                         TgpPanel.SlewToGlobalPosition(gp);
                     else
@@ -279,7 +380,7 @@ namespace TacticalMapMFD.Features
                 // GOTO / SLEW
                 AddBtn(_listContainer, $"go_{idx}", "GO", "map_toggle", w - 72f, y, 34f, rowH, () =>
                 {
-                    GlobalPosition gp = new GlobalPosition(wp.X, wp.Y, wp.Z);
+                    GlobalPosition gp = GetWaypointPosition(wp);
                     if (TgpPanel.IsActive)
                         TgpPanel.SlewToGlobalPosition(gp);
                     else
@@ -306,14 +407,144 @@ namespace TacticalMapMFD.Features
                 _statusLabel.text = $"{_waypoints.Count} TARGET(S) SAVED";
         }
 
+        /// <summary>
+        /// Draws saved GPS targets directly onto the maximized tactical map with their
+        /// index and short name (e.g. "01 PT-01", "02 TGP-PT-01").
+        /// </summary>
+        public static void DrawMapOverlay()
+        {
+            if (!DynamicMap.mapMaximized || TgpPanel.IsActive || GameplayUI.GameIsPaused) return;
+            EnsureLoaded();
+            if (_waypoints.Count == 0) return;
+
+            var map = SceneSingleton<DynamicMap>.i;
+            if (map == null || map.mapImage == null || map.mapDimension <= 1f) return;
+
+            Rect clip = GetMapViewportRect(map);
+            if (clip.width < 50f || clip.height < 50f) return;
+
+            EnsureGuiResources();
+
+            Transform mapImgTf = map.mapImage.transform;
+            Vector3 mapOrigin = mapImgTf.position;
+            float scale = (900f * mapImgTf.lossyScale.x) / map.mapDimension;
+            float rotRad = mapImgTf.eulerAngles.z * Mathf.Deg2Rad;
+            float cosR = Mathf.Cos(rotRad);
+            float sinR = Mathf.Sin(rotRad);
+
+            Color prev = GUI.color;
+            Color amber = new Color(1f, 0.84f, 0.22f, 0.96f);
+            Color activeGreen = new Color(0.32f, 1f, 0.56f, 0.98f);
+            Color stripBg = new Color(0.02f, 0.04f, 0.05f, 0.72f);
+
+            string activeSpiLabel = TgpPanel.HasDesignatedSpi ? TgpPanel.DesignatedSpiLabel : null;
+
+            for (int i = 0; i < _waypoints.Count; i++)
+            {
+                var wp = _waypoints[i];
+                float wx = wp.X * scale;
+                float wz = wp.Z * scale;
+                float rx = wx * cosR - wz * sinR;
+                float ry = wx * sinR + wz * cosR;
+
+                float sx = mapOrigin.x + rx;
+                float sy = Screen.height - (mapOrigin.y + ry);
+
+                if (sx < clip.x + 4f || sx > clip.xMax - 4f || sy < clip.y + 4f || sy > clip.yMax - 4f)
+                    continue;
+
+                bool isSpi = activeSpiLabel != null && string.Equals(activeSpiLabel, wp.Name, StringComparison.OrdinalIgnoreCase);
+                Color col = isSpi ? activeGreen : amber;
+
+                // Diamond marker
+                GUI.color = col;
+                Matrix4x4 m = GUI.matrix;
+                GUIUtility.RotateAroundPivot(45f, new Vector2(sx, sy));
+                GUI.DrawTexture(new Rect(sx - 5f, sy - 5f, 10f, 10f), _whiteTex);
+                GUI.matrix = m;
+
+                // Inner dark dot
+                GUI.color = stripBg;
+                GUI.DrawTexture(new Rect(sx - 2f, sy - 2f, 4f, 4f), _whiteTex);
+
+                // Dark-backed label: "01 TGP-PT-01" or "01 PT-01"
+                string tag = $"{i + 1:00} {wp.Name}";
+                _labelContent.text = tag;
+                Vector2 sz = _markerLabelStyle.CalcSize(_labelContent);
+                float lx = sx + 8f;
+                float ly = sy - sz.y * 0.5f;
+                if (lx + sz.x + 6f > clip.xMax - 2f)
+                    lx = sx - sz.x - 14f;
+
+                Rect bgRect = new Rect(lx, ly, sz.x + 6f, sz.y + 2f);
+                GUI.color = stripBg;
+                GUI.DrawTexture(bgRect, _whiteTex);
+                GUI.color = col;
+                GUI.Label(new Rect(lx + 3f, ly + 1f, sz.x + 2f, sz.y), _labelContent, _markerLabelStyle);
+            }
+
+            GUI.color = prev;
+        }
+
+        private static Rect GetMapViewportRect(DynamicMap map)
+        {
+            try
+            {
+                RectTransform bg = MapAccess.BackgroundRectTransform(map);
+                if (bg != null)
+                {
+                    bg.GetWorldCorners(_mapCorners);
+                    float xMin = Mathf.Min(_mapCorners[0].x, _mapCorners[2].x);
+                    float xMax = Mathf.Max(_mapCorners[0].x, _mapCorners[2].x);
+                    float yMin = Mathf.Min(_mapCorners[0].y, _mapCorners[2].y);
+                    float yMax = Mathf.Max(_mapCorners[0].y, _mapCorners[2].y);
+                    return new Rect(xMin, Screen.height - yMax, xMax - xMin, yMax - yMin);
+                }
+            }
+            catch { }
+            return Rect.zero;
+        }
+
+        private static void EnsureGuiResources()
+        {
+            if (_whiteTex == null)
+            {
+                _whiteTex = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                _whiteTex.SetPixel(0, 0, Color.white);
+                _whiteTex.Apply();
+            }
+            if (_markerLabelStyle == null)
+            {
+                _markerLabelStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 10,
+                    fontStyle = FontStyle.Bold,
+                    wordWrap = false,
+                    clipping = TextClipping.Overflow,
+                    alignment = TextAnchor.MiddleLeft,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    normal = { textColor = Color.white }
+                };
+            }
+        }
+
+        public static void Cleanup()
+        {
+            if (_whiteTex != null)
+            {
+                UnityEngine.Object.Destroy(_whiteTex);
+                _whiteTex = null;
+            }
+        }
+
         private static string GetTooltip(string id)
         {
-            if (id.StartsWith("tgt_")) return "Designate this GPS coordinate as active SPI for laser/optical munitions.";
+            if (id.StartsWith("tgt_")) return "Designate this GPS coordinate as active SPI (overrides any current target).";
             if (id.StartsWith("go_")) return "Center the map (or slew TGP if active) on this saved coordinate.";
             if (id.StartsWith("del_")) return "Delete this saved GPS target.";
             return id switch
             {
-                "save_here" => "Save your aircraft's current position as a GPS target.",
+                "save_here" => "Save your aircraft's current position as a numbered GPS target.",
                 "save_tgt" => "Save the active TGP SPI or selected map unit coordinates.",
                 "clear_all" => "Remove all saved GPS targets.",
                 "prev_pg" => "Show the previous page of saved GPS targets.",

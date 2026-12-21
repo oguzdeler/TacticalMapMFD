@@ -1,12 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using HarmonyLib;
 using NuclearOption.SavedMission;
+using NuclearOption.UIStyleSystem;
 using TacticalMapMFD.Api;
 using TacticalMapMFD.Core;
 using TacticalMapMFD.UI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.UI;
 
 namespace TacticalMapMFD.Features
@@ -25,13 +30,26 @@ namespace TacticalMapMFD.Features
     }
 
     /// <summary>
+    /// Invisible UGUI raycast blocker placed over the map rect while TGP is active so
+    /// neither DynamicMap nor external mods receive RMB/LMB pointer events meant for TGP.
+    /// </summary>
+    internal sealed class TgpInputShield : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler
+    {
+        public void OnPointerDown(PointerEventData eventData) { eventData?.Use(); }
+        public void OnPointerUp(PointerEventData eventData) { eventData?.Use(); }
+        public void OnPointerClick(PointerEventData eventData) { eventData?.Use(); }
+    }
+
+    /// <summary>
     /// Targeting Pod (TGP) MFD panel. When active, renders a dedicated targeting camera
-    /// into the tactical map viewport and blocks underlying map input.
+    /// into the tactical map viewport using the game's native TargetCam IR/COLOR look and
+    /// TargetScreenUI HUD style, enforces aircraft LaserDesignator range, and blocks map input.
     /// </summary>
     internal static class TgpPanel
     {
         private static readonly float[] ZoomLevels = { 1f, 2f, 4f, 8f, 16f };
         private static readonly float[] ZoomFovs = { 45f, 22.5f, 11.2f, 5.6f, 2.8f };
+        private static readonly FieldInfo LaserRangeField = AccessTools.Field(typeof(LaserDesignator), "range");
 
         private static bool _active;
         private static TgpTrackMode _trackMode = TgpTrackMode.Area;
@@ -52,15 +70,23 @@ namespace TacticalMapMFD.Features
         private static string _designatedSpiLabel = "SPI";
         private static readonly Vector3[] _mapCorners = new Vector3[4];
         private static float _laserRangeMeters;
+        private static float _aircraftLaserRange;
+        private static bool _hasLaserPod;
         private static bool _isMasked;
 
-        // Camera & RenderTexture
+        // Camera, Volume & RenderTexture
         private static GameObject _camGo;
         private static Camera _tgpCam;
         private static RenderTexture _rt;
+        private static Volume _tgpVolume;
+        private static ColorAdjustments _colorAdj;
         private static Aircraft _lastAircraft;
         private static bool _renderHooksAttached;
         private static bool _savedFogState = true;
+        private static bool _savedVolumeState;
+
+        // Map UGUI shield (blocks RMB/LMB from reaching map or external mods)
+        private static GameObject _shieldGo;
 
         // Panel UI refs
         private static MFDScreen _screen;
@@ -73,25 +99,52 @@ namespace TacticalMapMFD.Features
 
         // OnGUI viewport resources
         private static Texture2D _whiteTex;
-        private static GUIStyle _hudStyle;
+        private static Texture2D _compassTex;
+        private static GUIStyle _stripStyle;
+        private static GUIStyle _stripRightStyle;
+        private static GUIStyle _titleStyle;
         private static GUIStyle _warnStyle;
+        private static GUIStyle _bearingStyle;
         private static GUIStyle _bigStyle;
+        private static GUIContent _tmpContent = new GUIContent();
 
         public static bool IsActive => _active && DynamicMap.mapMaximized;
         public static bool HasDesignatedSpi => _hasDesignatedSpi;
         public static GlobalPosition DesignatedSpi => _designatedSpi;
+        public static string DesignatedSpiLabel => _designatedSpiLabel;
         public static bool IsLaserActive => _laserOn;
+        public static float AircraftLaserRange => _aircraftLaserRange;
+        public static bool IsLaserInRange =>
+            _hasLaserPod &&
+            _aircraftLaserRange > 10f &&
+            !_isMasked &&
+            _laserRangeMeters > 1f &&
+            _laserRangeMeters <= _aircraftLaserRange;
 
-        public static void SetDesignatedSpi(GlobalPosition pos, string label = "SPI")
+        public static void SetDesignatedSpi(GlobalPosition pos, string label = "SPI", bool clearUnitTarget = false)
         {
             _designatedSpi = pos;
             _designatedSpiLabel = string.IsNullOrWhiteSpace(label) ? "SPI" : label.Trim().ToUpperInvariant();
             _hasDesignatedSpi = true;
+
+            if (clearUnitTarget)
+            {
+                _trackedUnit = null;
+                _lockedPoint = pos;
+                _hasPointLock = true;
+                _trackMode = TgpTrackMode.Point;
+
+                if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null && ac.weaponManager != null)
+                    ac.weaponManager.ClearTargetList();
+            }
+
+            RefreshButtons();
         }
 
         public static void ClearDesignatedSpi()
         {
             _hasDesignatedSpi = false;
+            RefreshButtons();
         }
 
         public static bool TryGetLockedPosition(out GlobalPosition pos)
@@ -140,7 +193,46 @@ namespace TacticalMapMFD.Features
             {
                 _tgpCam.enabled = false;
             }
+            UpdateInputShield();
             RefreshButtons();
+        }
+
+        private static void UpdateInputShield()
+        {
+            var map = SceneSingleton<DynamicMap>.i;
+            bool shouldShow = IsActive && map != null;
+            if (!shouldShow)
+            {
+                if (_shieldGo != null && _shieldGo.activeSelf)
+                    _shieldGo.SetActive(false);
+                return;
+            }
+
+            RectTransform bg = null;
+            try { bg = MapAccess.BackgroundRectTransform(map); }
+            catch { }
+            if (bg == null) return;
+
+            if (_shieldGo == null)
+            {
+                _shieldGo = new GameObject("TacticalMapMFD_TgpInputShield", typeof(RectTransform), typeof(Image), typeof(TgpInputShield));
+                _shieldGo.layer = bg.gameObject.layer;
+                var img = _shieldGo.GetComponent<Image>();
+                img.color = new Color(0f, 0f, 0f, 0f);
+                img.raycastTarget = true;
+            }
+
+            if (_shieldGo.transform.parent != bg.transform)
+                _shieldGo.transform.SetParent(bg.transform, false);
+
+            var rt = (RectTransform)_shieldGo.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            _shieldGo.transform.SetAsLastSibling();
+            if (!_shieldGo.activeSelf)
+                _shieldGo.SetActive(true);
         }
 
         public static void Build(MFDScreen screen)
@@ -167,11 +259,12 @@ namespace TacticalMapMFD.Features
             });
             y -= 34f;
 
-            // Sensor + Zoom row
+            // Sensor + Laser row
             float halfW = (innerW - 6f) * 0.5f;
-            AddBtn(panel, "sensor", "EO / TV", "map_toggle", pad, y, halfW, 26f, () =>
+            AddBtn(panel, "sensor", "COLOR / EO", "map_toggle", pad, y, halfW, 26f, () =>
             {
                 _sensorMode = _sensorMode == TgpSensorMode.EO ? TgpSensorMode.IR : TgpSensorMode.EO;
+                ApplySensorVolumeState();
                 RefreshButtons();
             });
             AddBtn(panel, "laser", "LSR: OFF", "clear_targets", pad + halfW + 6f, y, halfW, 26f, () =>
@@ -220,16 +313,21 @@ namespace TacticalMapMFD.Features
             AddBtn(panel, "bore", "BORESIGHT", "reset_filter", pad + halfW + 6f, y, halfW, 26f, Boresight);
             y -= 32f;
 
-            // Save to GPS quick action
+            // Save to GPS quick action (numbered TGP-PT-01, TGP-PT-02, ...)
             AddBtn(panel, "save_gps", "SAVE -> GPS", "hud_follow", pad, y, innerW, 24f, () =>
             {
                 if (TryGetLockedPosition(out GlobalPosition p))
-                    GpsPanel.AddTarget(p, _trackedUnit != null ? _trackedUnit.unitName : "TGP PT");
+                {
+                    if (_trackedUnit != null && !_trackedUnit.disabled)
+                        GpsPanel.AddTarget(p, _trackedUnit.unitName, autoNumberGeneric: false);
+                    else
+                        GpsPanel.AddNumberedTarget(p, "TGP-PT");
+                }
             });
             y -= 32f;
 
             // Telemetry readouts
-            _modeText = MfdUi.NativeLabel(panel, "TgpModeReadout", "MODE: AREA | 2X EO", 11f, FontStyles.Bold, TextAlignmentOptions.Left, MfdTheme.InkBright);
+            _modeText = MfdUi.NativeLabel(panel, "TgpModeReadout", "MODE: AREA | 2X COLOR", 11f, FontStyles.Bold, TextAlignmentOptions.Left, MfdTheme.InkBright);
             PlaceTop(_modeText.rectTransform, pad, y, innerW, 18f);
             y -= 20f;
 
@@ -267,23 +365,23 @@ namespace TacticalMapMFD.Features
         private static string GetTooltip(string id) => id switch
         {
             "active" => "Toggle Targeting Pod viewport over the tactical map (blocks map input while active).",
-            "sensor" => "Switch between EO daylight TV and IR White-Hot thermal camera view.",
-            "laser" => "Toggle laser designator for laser-guided munitions onto the designated SPI.",
+            "sensor" => "Switch between native COLOR daylight view and IR grayscale thermal view.",
+            "laser" => "Toggle laser designator for laser-guided munitions (limited to aircraft pod range).",
             "zoom_out" => "Decrease TGP magnification (wider field of view).",
             "zoom_in" => "Increase TGP magnification (narrower field of view).",
             "mode_area" => "Free-slew area stabilize mode (RMB drag or HOTAS axes).",
             "mode_pt" => "Lock camera onto the ground point under the crosshair.",
             "mode_mtrk" => "Track the nearest moving unit under the crosshair.",
-            "dsg" => "Designate current unit or ground point as active SPI for laser/optical munitions.",
+            "dsg" => "Designate current unit or ground point as active SPI (overrides any prior target).",
             "bore" => "Reset TGP gimbal straight ahead of the aircraft nose.",
-            "save_gps" => "Save the current TGP locked/designated coordinate to the GPS panel.",
+            "save_gps" => "Save the current TGP locked/designated coordinate to GPS (auto-numbered TGP-PT-XX).",
             _ => null
         };
 
         private static void RefreshButtons()
         {
             SetBtnState("active", _active ? "TGP: ACTIVE" : "TGP: OFF", _active);
-            SetBtnState("sensor", _sensorMode == TgpSensorMode.IR ? "IR / WHOT" : "EO / TV", _sensorMode == TgpSensorMode.IR);
+            SetBtnState("sensor", _sensorMode == TgpSensorMode.IR ? "MODE: IR" : "MODE: COLOR", _sensorMode == TgpSensorMode.IR);
             SetBtnState("laser", _laserOn ? "LSR: ARMED" : "LSR: OFF", _laserOn);
             SetBtnState("mode_area", "AREA", _trackMode == TgpTrackMode.Area);
             SetBtnState("mode_pt", "POINT", _trackMode == TgpTrackMode.Point);
@@ -321,7 +419,6 @@ namespace TacticalMapMFD.Features
             if (_hasDesignatedSpi)
             {
                 ClearDesignatedSpi();
-                RefreshButtons();
                 return;
             }
 
@@ -330,23 +427,21 @@ namespace TacticalMapMFD.Features
             {
                 if (_hasPointLock)
                 {
-                    SetDesignatedSpi(_lockedPoint, "TGP SPI");
+                    SetDesignatedSpi(_lockedPoint, "TGP-PT", clearUnitTarget: true);
                 }
                 else if (RaycastCrosshair(out GlobalPosition ptHit, out _))
                 {
                     _lockedPoint = ptHit;
                     _hasPointLock = true;
-                    SetDesignatedSpi(ptHit, "TGP SPI");
+                    SetDesignatedSpi(ptHit, "TGP-PT", clearUnitTarget: true);
                 }
-                RefreshButtons();
                 return;
             }
 
             if (_trackMode == TgpTrackMode.MovingTrack && _trackedUnit != null && !_trackedUnit.disabled)
             {
                 hud?.SelectUnit(_trackedUnit);
-                SetDesignatedSpi(_trackedUnit.GlobalPosition(), _trackedUnit.unitName);
-                RefreshButtons();
+                SetDesignatedSpi(_trackedUnit.GlobalPosition(), _trackedUnit.unitName, clearUnitTarget: false);
                 return;
             }
 
@@ -357,8 +452,7 @@ namespace TacticalMapMFD.Features
                 _trackedUnit = nearest;
                 _trackMode = TgpTrackMode.MovingTrack;
                 hud?.SelectUnit(nearest);
-                SetDesignatedSpi(nearest.GlobalPosition(), nearest.unitName);
-                RefreshButtons();
+                SetDesignatedSpi(nearest.GlobalPosition(), nearest.unitName, clearUnitTarget: false);
                 return;
             }
 
@@ -367,8 +461,7 @@ namespace TacticalMapMFD.Features
                 _lockedPoint = hitPos;
                 _hasPointLock = true;
                 _trackMode = TgpTrackMode.Point;
-                SetDesignatedSpi(hitPos, "TGP SPI");
-                RefreshButtons();
+                SetDesignatedSpi(hitPos, "TGP-PT", clearUnitTarget: true);
             }
         }
 
@@ -469,6 +562,8 @@ namespace TacticalMapMFD.Features
             {
                 if (_camGo != null) UnityEngine.Object.Destroy(_camGo);
                 _lastAircraft = ac;
+                _tgpVolume = null;
+                _colorAdj = null;
 
                 _camGo = new GameObject("TacticalMapMFD_TgpCamera");
                 _tgpCam = _camGo.AddComponent<Camera>();
@@ -479,6 +574,8 @@ namespace TacticalMapMFD.Features
                 _tgpCam.depth = -10f;
                 var mainCam = SceneSingleton<CameraStateManager>.i != null ? SceneSingleton<CameraStateManager>.i.mainCamera : Camera.main;
                 if (mainCam != null) _tgpCam.cullingMask = mainCam.cullingMask;
+
+                SetupTargetCamVolume();
 
                 if (_rt == null)
                 {
@@ -500,6 +597,65 @@ namespace TacticalMapMFD.Features
             }
         }
 
+        private static void SetupTargetCamVolume()
+        {
+            try
+            {
+                Volume srcVol = GameAssets.i?.targetCam != null
+                    ? GameAssets.i.targetCam.GetComponentInChildren<Volume>(true)
+                    : null;
+
+                _tgpVolume = _camGo.AddComponent<Volume>();
+                _tgpVolume.isGlobal = true;
+                _tgpVolume.priority = 999f;
+                _tgpVolume.enabled = false;
+
+                VolumeProfile profile = srcVol != null && srcVol.sharedProfile != null
+                    ? UnityEngine.Object.Instantiate(srcVol.sharedProfile)
+                    : ScriptableObject.CreateInstance<VolumeProfile>();
+
+                if (!profile.TryGet<ColorAdjustments>(out _colorAdj))
+                    _colorAdj = profile.Add<ColorAdjustments>(true);
+
+                _tgpVolume.profile = profile;
+                ApplySensorVolumeState();
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogWarning($"[TGP] Failed to clone TargetCam Volume profile: {ex.Message}");
+            }
+        }
+
+        private static void ApplySensorVolumeState()
+        {
+            if (_colorAdj == null) return;
+            bool ir = _sensorMode == TgpSensorMode.IR;
+            float ambient = 0.25f;
+            try
+            {
+                if (NetworkSceneSingleton<LevelInfo>.i != null)
+                    ambient = NetworkSceneSingleton<LevelInfo>.i.GetAmbientLight();
+            }
+            catch { }
+
+            float t = Mathf.InverseLerp(0.02f, 0.4f, ambient);
+            _colorAdj.active = true;
+            _colorAdj.saturation.overrideState = ir;
+            _colorAdj.saturation.value = ir ? -100f : 0f;
+            _colorAdj.postExposure.overrideState = true;
+            _colorAdj.contrast.overrideState = true;
+            if (ir)
+            {
+                _colorAdj.postExposure.value = Mathf.Lerp(3f, -0.5f, t);
+                _colorAdj.contrast.value = 1f;
+            }
+            else
+            {
+                _colorAdj.postExposure.value = Mathf.Lerp(0.5f, -1f, t);
+                _colorAdj.contrast.value = 5f;
+            }
+        }
+
         private static void OnBeginCamRender(ScriptableRenderContext ctx, Camera cam)
         {
             if (cam == _tgpCam)
@@ -507,20 +663,59 @@ namespace TacticalMapMFD.Features
                 _savedFogState = RenderSettings.fog;
                 if (_sensorMode == TgpSensorMode.IR)
                     RenderSettings.fog = false;
+
+                if (_tgpVolume != null)
+                {
+                    _savedVolumeState = _tgpVolume.enabled;
+                    ApplySensorVolumeState();
+                    _tgpVolume.enabled = true;
+                }
             }
         }
 
         private static void OnEndCamRender(ScriptableRenderContext ctx, Camera cam)
         {
             if (cam == _tgpCam)
+            {
                 RenderSettings.fog = _savedFogState;
+                if (_tgpVolume != null)
+                    _tgpVolume.enabled = _savedVolumeState;
+            }
+        }
+
+        private static void UpdateAircraftLaserCapability(Aircraft ac)
+        {
+            LaserDesignator ld = ac != null ? ac.GetLaserDesignator() : null;
+            if (ld == null)
+            {
+                _hasLaserPod = false;
+                _aircraftLaserRange = 0f;
+                return;
+            }
+            _hasLaserPod = true;
+            float rng = 0f;
+            if (LaserRangeField != null)
+            {
+                object val = LaserRangeField.GetValue(ld);
+                if (val is float f) rng = f;
+            }
+            _aircraftLaserRange = rng;
         }
 
         public static void LateUpdate()
         {
+            UpdateInputShield();
+
             if (!IsActive)
             {
                 if (_tgpCam != null) _tgpCam.enabled = false;
+                if (_laserOn && _hasDesignatedSpi && GameManager.GetLocalAircraft(out Aircraft lsrAc) && lsrAc != null && !lsrAc.disabled)
+                {
+                    UpdateAircraftLaserCapability(lsrAc);
+                    Vector3 toSpi = _designatedSpi.ToLocalPosition() - lsrAc.transform.position;
+                    _laserRangeMeters = toSpi.magnitude;
+                    _isMasked = Vector3.Dot(lsrAc.transform.up, toSpi.normalized) > 0.25f;
+                }
                 return;
             }
 
@@ -530,6 +725,7 @@ namespace TacticalMapMFD.Features
                 return;
             }
 
+            UpdateAircraftLaserCapability(ac);
             EnsureCamera();
             if (_tgpCam == null) return;
 
@@ -645,13 +841,23 @@ namespace TacticalMapMFD.Features
             if (_built && _modeText != null)
             {
                 string mStr = _trackMode == TgpTrackMode.MovingTrack ? "MTRK" : (_trackMode == TgpTrackMode.Point ? "POINT" : "AREA");
-                _modeText.text = $"MODE: {mStr} | {ZoomLevels[_zoomIndex]:0}X {(_sensorMode == TgpSensorMode.IR ? "IR" : "EO")}";
+                _modeText.text = $"MODE: {mStr} | Mag x{10f / fov:F1} {(_sensorMode == TgpSensorMode.IR ? "IR" : "COLOR")}";
             }
             if (_built && _statusText != null)
             {
-                string rng = _laserRangeMeters > 10f ? $"{_laserRangeMeters / 1000f:F2} KM" : "---";
-                _statusText.text = $"RNG: {rng} | LSR: {(_laserOn ? "ON" : "OFF")}";
+                string rng = _laserRangeMeters > 10f ? UnitConverter.DistanceReading(_laserRangeMeters) : "---";
+                string lsrState = GetLaserStatusText();
+                _statusText.text = $"RNG: {rng} | {lsrState}";
             }
+        }
+
+        private static string GetLaserStatusText()
+        {
+            if (!_hasLaserPod) return "NO LSR POD";
+            if (!_laserOn) return $"LSR: OFF (MAX {UnitConverter.DistanceReading(_aircraftLaserRange)})";
+            if (_isMasked) return "LSR: MASKED";
+            if (_laserRangeMeters > _aircraftLaserRange) return $"LSR: OUT RNG ({UnitConverter.DistanceReading(_aircraftLaserRange)})";
+            return "LSR: ON";
         }
 
         private static Rect GetMapViewportRect()
@@ -703,11 +909,43 @@ namespace TacticalMapMFD.Features
 
             string distStr = "";
             if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
-                distStr = $" {Vector3.Distance(ac.transform.position, world) / 1000f:F1}KM";
+                distStr = $" {UnitConverter.DistanceReading(Vector3.Distance(ac.transform.position, world))}";
             GUI.color = new Color(0f, 0f, 0f, 0.7f);
             GUI.Label(new Rect(sx - 119f, sy + 13f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
             GUI.color = amber;
             GUI.Label(new Rect(sx - 120f, sy + 12f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
+            GUI.color = prev;
+        }
+
+        private static void DrawStripLabel(float x, float y, string text, GUIStyle style, Color textColor, bool rightAlign = false)
+        {
+            _tmpContent.text = text;
+            Vector2 sz = style.CalcSize(_tmpContent);
+            float padX = 6f;
+            float padY = 2f;
+            float w = sz.x + padX * 2f;
+            float h = sz.y + padY * 2f;
+            float rx = rightAlign ? x - w : x;
+            Color prev = GUI.color;
+            GUI.color = new Color(0.02f, 0.03f, 0.04f, 0.62f);
+            GUI.DrawTexture(new Rect(rx, y, w, h), _whiteTex);
+            GUI.color = textColor;
+            GUI.Label(new Rect(rx + padX, y + padY, sz.x + 2f, sz.y), _tmpContent, style);
+            GUI.color = prev;
+        }
+
+        private static void DrawLine(Vector2 a, Vector2 b, float width, Color color)
+        {
+            Vector2 d = b - a;
+            float len = d.magnitude;
+            if (len < 0.5f) return;
+            float angle = Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg;
+            Matrix4x4 m = GUI.matrix;
+            Color prev = GUI.color;
+            GUI.color = color;
+            GUIUtility.RotateAroundPivot(angle, a);
+            GUI.DrawTexture(new Rect(a.x, a.y - width * 0.5f, len, width), _whiteTex);
+            GUI.matrix = m;
             GUI.color = prev;
         }
 
@@ -719,65 +957,157 @@ namespace TacticalMapMFD.Features
 
             // Fit TGP viewport EXACTLY to the live DynamicMap rect (895x895 at 1080p)
             Rect vp = GetMapViewportRect();
-
             Color prev = GUI.color;
 
-            // Render camera feed
-            GUI.color = _sensorMode == TgpSensorMode.IR
-                ? new Color(0.86f, 0.94f, 0.88f, 1f)
-                : Color.white;
+            // Render camera feed (native Volume handles COLOR vs IR grayscale)
+            GUI.color = Color.white;
             GUI.DrawTexture(vp, _rt, ScaleMode.ScaleAndCrop, false);
 
-            // Subtle IR monochrome wash
-            if (_sensorMode == TgpSensorMode.IR)
-            {
-                GUI.color = new Color(0.08f, 0.16f, 0.10f, 0.20f);
-                GUI.DrawTexture(vp, _whiteTex);
-            }
+            // Thin subtle border matching vanilla TargetCam viewport
+            DrawBorder(vp, 1.5f, new Color(0.9f, 0.95f, 0.95f, 0.45f));
 
-            // Frame border
-            Color symColor = _sensorMode == TgpSensorMode.IR
-                ? new Color(0.88f, 1.0f, 0.90f, 0.95f)
-                : new Color(0.35f, 1.0f, 0.58f, 0.95f);
-            DrawBorder(vp, 2f, symColor);
-
-            // Center crosshair / track gate
+            // Center TargetScreenUI reticle: crisp square box with X inside
             Vector2 c = vp.center;
-            float gap = _trackMode == TgpTrackMode.MovingTrack ? 12f : 18f;
-            float arm = 22f;
-            GUI.color = symColor;
-            GUI.DrawTexture(new Rect(c.x - gap - arm, c.y - 1f, arm, 2f), _whiteTex);
-            GUI.DrawTexture(new Rect(c.x + gap, c.y - 1f, arm, 2f), _whiteTex);
-            GUI.DrawTexture(new Rect(c.x - 1f, c.y - gap - arm, 2f, arm), _whiteTex);
-            GUI.DrawTexture(new Rect(c.x - 1f, c.y + gap, 2f, arm), _whiteTex);
+            float boxHalf = 14f;
+            Color reticleCol = _trackMode == TgpTrackMode.MovingTrack
+                ? new Color(1f, 0.88f, 0.25f, 0.95f)
+                : new Color(0.96f, 0.98f, 0.98f, 0.92f);
+            DrawBorder(new Rect(c.x - boxHalf, c.y - boxHalf, boxHalf * 2f, boxHalf * 2f), 2f, reticleCol);
+            DrawLine(new Vector2(c.x - boxHalf, c.y - boxHalf), new Vector2(c.x + boxHalf, c.y + boxHalf), 1.5f, reticleCol);
+            DrawLine(new Vector2(c.x - boxHalf, c.y + boxHalf), new Vector2(c.x + boxHalf, c.y - boxHalf), 1.5f, reticleCol);
 
-            if (_trackMode == TgpTrackMode.MovingTrack || _trackMode == TgpTrackMode.Point)
+            // Gather live target telemetry matching TargetScreenUI.cs
+            GameManager.GetLocalAircraft(out Aircraft ac);
+            GlobalPosition pos = (_trackedUnit != null && !_trackedUnit.disabled) ? _trackedUnit.GlobalPosition() : _lockedPoint;
+            Color nameColor = Color.white;
+            string nameText;
+            bool hasDynamicInfo = false;
+            Unit u = (_trackedUnit != null && !_trackedUnit.disabled) ? _trackedUnit : null;
+
+            if (u != null)
             {
-                Rect gate = new Rect(c.x - 20f, c.y - 20f, 40f, 40f);
-                DrawBorder(gate, 1.5f, _trackMode == TgpTrackMode.MovingTrack ? new Color(1f, 0.88f, 0.2f, 0.95f) : symColor);
+                nameText = u is Aircraft ? u.definition.unitName : u.unitName;
+                if (ac != null && u.NetworkHQ != null)
+                {
+                    var theme = ThemeManager.Active?.ColorTheme;
+                    if (theme != null)
+                        nameColor = u.NetworkHQ == ac.NetworkHQ ? theme.HudUnitFriendly : theme.HudUnitHostile;
+                    else
+                        nameColor = u.NetworkHQ == ac.NetworkHQ ? new Color(0.25f, 0.72f, 1f, 1f) : new Color(1f, 0.32f, 0.32f, 1f);
+                }
+                hasDynamicInfo = (u is Aircraft || u is Missile);
+            }
+            else if (_hasDesignatedSpi)
+            {
+                nameText = _designatedSpiLabel;
+                nameColor = new Color(1f, 0.88f, 0.3f, 1f);
+            }
+            else
+            {
+                nameText = _trackMode == TgpTrackMode.Point ? "POINT LOCK" : "AREA TRACK";
             }
 
-            // Top-left symbology
-            GUI.color = symColor;
-            string modeLabel = _trackMode == TgpTrackMode.MovingTrack ? "MTRK" : (_trackMode == TgpTrackMode.Point ? "POINT" : "AREA");
-            GUI.Label(new Rect(vp.x + 12f, vp.y + 8f, 220f, 20f), $"TGP {(_sensorMode == TgpSensorMode.IR ? "WHOT" : "EO")}  {ZoomLevels[_zoomIndex]:0}X", _hudStyle);
-            GUI.Label(new Rect(vp.x + 12f, vp.y + 28f, 220f, 20f), $"TRK: {modeLabel}", _hudStyle);
+            string rngStr = _laserRangeMeters > 10f ? $"RNG {UnitConverter.DistanceReading(_laserRangeMeters)}" : "RNG -";
+            string altStr;
+            string spdStr;
+            string hdgStr;
+            string relAltStr;
+            string relSpdStr;
 
-            // Top-right laser / range indicator
-            string rngText = _laserRangeMeters > 10f ? $"RNG {_laserRangeMeters / 1000f:F2} KM" : "RNG ---";
-            GUI.Label(new Rect(vp.xMax - 190f, vp.y + 8f, 180f, 20f), rngText, _hudStyle);
-            if (_laserOn)
-                GUI.Label(new Rect(vp.xMax - 190f, vp.y + 28f, 180f, 20f), "LSR DESIGNATING", _warnStyle);
+            if (hasDynamicInfo && u != null && ac != null)
+            {
+                Vector3 delta = pos - ac.GlobalPosition();
+                altStr = "ALT " + UnitConverter.AltitudeReading(pos.y);
+                spdStr = "SPD " + UnitConverter.SpeedReading(u.speed);
+                hdgStr = $"HDG {u.transform.eulerAngles.y:F0}°";
+                relAltStr = "REL " + UnitConverter.AltitudeReading(delta.y);
+                float closing = Vector3.Dot(ac.rb.linearVelocity, delta.normalized) - Vector3.Dot(u.rb.linearVelocity, delta.normalized);
+                relSpdStr = "REL " + UnitConverter.SpeedReading(closing);
+            }
+            else
+            {
+                altStr = _trackMode == TgpTrackMode.Point || _hasDesignatedSpi ? "ALT " + UnitConverter.AltitudeReading(pos.y) : "ALT -";
+                spdStr = "SPD -";
+                hdgStr = "HDG -";
+                relAltStr = "REL -";
+                relSpdStr = "REL -";
+            }
 
-            // Masked warning
+            // Top-left TargetScreenUI stack
+            float lx = vp.x + 6f;
+            float ly = vp.y + 6f;
+            DrawStripLabel(lx, ly, nameText, _titleStyle, nameColor);
+            ly += 24f;
+            DrawStripLabel(lx, ly, rngStr, _stripStyle, Color.white);
+            ly += 20f;
+            DrawStripLabel(lx, ly, altStr, _stripStyle, Color.white);
+            ly += 20f;
+            DrawStripLabel(lx, ly, spdStr, _stripStyle, Color.white);
+
+            // Top-right TargetScreenUI stack
+            float rx = vp.xMax - 6f;
+            float ry = vp.y + 26f;
+            DrawStripLabel(rx, ry, hdgStr, _stripRightStyle, Color.white, rightAlign: true);
+            ry += 20f;
+            DrawStripLabel(rx, ry, relAltStr, _stripRightStyle, Color.white, rightAlign: true);
+            ry += 20f;
+            DrawStripLabel(rx, ry, relSpdStr, _stripRightStyle, Color.white, rightAlign: true);
+
+            // Bottom-left bearing circle (matching image_0bf9e0.png)
+            float relBearing = 0f;
+            if (ac != null)
+            {
+                float brg = _yawDeg - ac.transform.eulerAngles.y;
+                relBearing = ((brg % 360f) + 360f) % 360f;
+            }
+            float compSize = 86f;
+            Rect compRect = new Rect(vp.x + 6f, vp.yMax - compSize - 6f, compSize, compSize);
+            GUI.color = new Color(0.02f, 0.03f, 0.04f, 0.62f);
+            GUI.DrawTexture(new Rect(compRect.x, compRect.y - 18f, compSize, compSize + 18f), _whiteTex);
+            GUI.color = Color.white;
+            GUI.Label(new Rect(compRect.x, compRect.y - 18f, compSize, 18f), $"{relBearing:F0}°", _bearingStyle);
+            GUI.DrawTexture(compRect, _compassTex);
+
+            // Dashed bearing vector arrow from center of compass ring
+            Vector2 cc = compRect.center;
+            float rad = (relBearing - 90f) * Mathf.Deg2Rad;
+            Vector2 dir = new Vector2(Mathf.Cos(rad), Mathf.Sin(rad));
+            float rMax = compSize * 0.42f;
+            for (float d = 7f; d < rMax - 6f; d += 7f)
+            {
+                DrawLine(cc + dir * d, cc + dir * Mathf.Min(d + 3.5f, rMax - 6f), 1.5f, Color.white);
+            }
+            Vector2 tip = cc + dir * rMax;
+            Vector2 perp = new Vector2(-dir.y, dir.x);
+            DrawLine(tip, tip - dir * 7f + perp * 4f, 1.5f, Color.white);
+            DrawLine(tip, tip - dir * 7f - perp * 4f, 1.5f, Color.white);
+
+            // Bottom-right TargetScreenUI stack: GRID, MODE, Mag
+            string grid = "----";
+            try
+            {
+                var map = SceneSingleton<DynamicMap>.i;
+                if (map?.gridLabels != null)
+                    grid = map.gridLabels.GetGridPosition(pos);
+            }
+            catch { }
+            float mag = _tgpCam != null ? 10f / _tgpCam.fieldOfView : 1f;
+            float by = vp.yMax - 24f;
+            DrawStripLabel(rx, by, $"Mag x{mag:F1}", _stripRightStyle, Color.white, rightAlign: true);
+            by -= 20f;
+            DrawStripLabel(rx, by, _sensorMode == TgpSensorMode.IR ? "MODE: IR" : "MODE: COLOR", _stripRightStyle, Color.white, rightAlign: true);
+            by -= 20f;
+            DrawStripLabel(rx, by, $"GRID: {grid}", _stripRightStyle, Color.white, rightAlign: true);
+
+            if (_laserOn || !_hasLaserPod)
+            {
+                by -= 20f;
+                Color lsrCol = IsLaserInRange ? new Color(1f, 0.85f, 0.25f, 1f) : new Color(1f, 0.35f, 0.35f, 1f);
+                DrawStripLabel(rx, by, GetLaserStatusText(), _stripRightStyle, lsrCol, rightAlign: true);
+            }
+
             if (_isMasked)
-                GUI.Label(new Rect(c.x - 80f, c.y + 38f, 160f, 24f), "MASKED", _warnStyle);
-
-            // Bottom coordinates
-            Vector3 p = _lockedPoint.AsVector3();
-            string tgtName = (_trackedUnit != null && !_trackedUnit.disabled) ? $"  [{_trackedUnit.unitName}]" : "";
-            GUI.Label(new Rect(vp.x + 12f, vp.yMax - 28f, vp.width - 24f, 20f),
-                $"X:{p.x:F0}  Y:{p.y:F0}  Z:{p.z:F0}{tgtName}", _bigStyle);
+                DrawStripLabel(c.x - 36f, c.y + 30f, "MASKED", _warnStyle, new Color(1f, 0.80f, 0.22f, 1f));
 
             GUI.color = prev;
         }
@@ -791,6 +1121,28 @@ namespace TacticalMapMFD.Features
             GUI.DrawTexture(new Rect(r.xMax - t, r.y, t, r.height), _whiteTex);
         }
 
+        private static Texture2D BuildCompassRingTexture(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            float half = (size - 1) * 0.5f;
+            float outerR = half - 3f;
+            float innerDotR = 5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - half;
+                    float dy = y - half;
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    bool onOuter = Mathf.Abs(dist - outerR) <= 1.2f;
+                    bool onInner = Mathf.Abs(dist - innerDotR) <= 1.0f;
+                    tex.SetPixel(x, y, (onOuter || onInner) ? new Color(1f, 1f, 1f, 0.92f) : Color.clear);
+                }
+            }
+            tex.Apply();
+            return tex;
+        }
+
         private static void EnsureGuiResources()
         {
             if (_whiteTex == null)
@@ -799,24 +1151,52 @@ namespace TacticalMapMFD.Features
                 _whiteTex.SetPixel(0, 0, Color.white);
                 _whiteTex.Apply();
             }
-            if (_hudStyle == null)
+            if (_compassTex == null)
             {
-                _hudStyle = new GUIStyle(GUI.skin.label)
+                _compassTex = BuildCompassRingTexture(96);
+            }
+            if (_titleStyle == null)
+            {
+                _titleStyle = new GUIStyle(GUI.skin.label)
+                {
+                    fontSize = 15,
+                    fontStyle = FontStyle.Bold,
+                    wordWrap = false,
+                    clipping = TextClipping.Overflow,
+                    padding = new RectOffset(0, 0, 0, 0),
+                    normal = { textColor = Color.white }
+                };
+            }
+            if (_stripStyle == null)
+            {
+                _stripStyle = new GUIStyle(GUI.skin.label)
                 {
                     fontSize = 13,
                     fontStyle = FontStyle.Bold,
                     wordWrap = false,
                     clipping = TextClipping.Overflow,
                     padding = new RectOffset(0, 0, 0, 0),
-                    normal = { textColor = new Color(0.55f, 1f, 0.72f, 1f) }
+                    normal = { textColor = Color.white }
+                };
+            }
+            if (_stripRightStyle == null)
+            {
+                _stripRightStyle = new GUIStyle(_stripStyle)
+                {
+                    alignment = TextAnchor.MiddleRight
+                };
+            }
+            if (_bearingStyle == null)
+            {
+                _bearingStyle = new GUIStyle(_stripStyle)
+                {
+                    alignment = TextAnchor.MiddleCenter
                 };
             }
             if (_warnStyle == null)
             {
-                _warnStyle = new GUIStyle(GUI.skin.label)
+                _warnStyle = new GUIStyle(_stripStyle)
                 {
-                    fontSize = 13,
-                    fontStyle = FontStyle.Bold,
                     normal = { textColor = new Color(1f, 0.80f, 0.22f, 1f) }
                 };
             }
@@ -827,7 +1207,7 @@ namespace TacticalMapMFD.Features
                     fontSize = 12,
                     fontStyle = FontStyle.Bold,
                     alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = new Color(0.75f, 1f, 0.82f, 1f) }
+                    normal = { textColor = Color.white }
                 };
             }
         }
@@ -841,11 +1221,18 @@ namespace TacticalMapMFD.Features
                 RenderPipelineManager.beginCameraRendering -= OnBeginCamRender;
                 RenderPipelineManager.endCameraRendering -= OnEndCamRender;
             }
+            if (_shieldGo != null)
+            {
+                UnityEngine.Object.Destroy(_shieldGo);
+                _shieldGo = null;
+            }
             if (_camGo != null)
             {
                 UnityEngine.Object.Destroy(_camGo);
                 _camGo = null;
                 _tgpCam = null;
+                _tgpVolume = null;
+                _colorAdj = null;
             }
             if (_rt != null)
             {
@@ -857,6 +1244,11 @@ namespace TacticalMapMFD.Features
             {
                 UnityEngine.Object.Destroy(_whiteTex);
                 _whiteTex = null;
+            }
+            if (_compassTex != null)
+            {
+                UnityEngine.Object.Destroy(_compassTex);
+                _compassTex = null;
             }
         }
     }

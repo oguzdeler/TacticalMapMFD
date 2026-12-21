@@ -121,6 +121,25 @@ namespace TacticalMapMFD.Core
     }
 
     /// <summary>
+    /// While TGP is active over the map viewport, report cursor as NOT over the map
+    /// so neither vanilla map handlers nor external mods (e.g. autopilot RMB waypoints)
+    /// intercept RMB/LMB clicks intended for the targeting pod.
+    /// </summary>
+    [HarmonyPatch(typeof(DynamicMap), nameof(DynamicMap.IsCursorInMapRectangle))]
+    internal static class PatchIsCursorInMapRectangle
+    {
+        private static bool Prefix(ref bool __result)
+        {
+            if (TgpPanel.IsActive)
+            {
+                __result = false;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
     /// Root-cause fix #2: Vanilla AirbaseMapIcon.ClickIcon sets iconImage.raycastTarget = false
     /// after clicking it once, preventing clean re-selection and letting underlying units catch clicks.
     /// Re-enabling raycastTarget keeps airbase icons responsive as first-class selectable targets.
