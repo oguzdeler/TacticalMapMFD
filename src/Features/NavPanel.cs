@@ -67,19 +67,7 @@ namespace TacticalMapMFD.Features
             });
             y -= 30f;
 
-            AddBtn(panel, "ovr", "LDG OVR: ON", "laser", pad, y, innerW, 24f, () =>
-            {
-                Plugin.Cfg.EnableNavOverlay.Value = !Plugin.Cfg.EnableNavOverlay.Value;
-                RefreshPanelStates();
-            });
-            y -= 30f;
-
-            AddBtn(panel, "ldg_guide", "LDG GUIDE: AUTO", "hud_toggle", pad, y, innerW, 24f, () =>
-            {
-                Plugin.Cfg.AlwaysShowLandingGuidance.Value = !Plugin.Cfg.AlwaysShowLandingGuidance.Value;
-                MfdMapShell.RequestImmediateRefresh();
-                RefreshPanelStates();
-            });
+            AddBtn(panel, "ovr", "LDG OVR: AUTO", "laser", pad, y, innerW, 26f, CycleLandingOverlayMode);
             y -= 32f;
 
             _infoText = MfdUi.NativeLabel(panel, "NavInfo", "NO AIRFIELD", 10f, FontStyles.Normal, TextAlignmentOptions.Left, MfdTheme.Ink);
@@ -166,8 +154,9 @@ namespace TacticalMapMFD.Features
         {
             if (Plugin.Cfg == null) return;
             SetBtn("auto", "AUTO NEAREST", _selectedIndex < 0);
-            SetBtn("ovr", Plugin.Cfg.EnableNavOverlay.Value ? "LDG OVR: ON" : "LDG OVR: OFF", Plugin.Cfg.EnableNavOverlay.Value);
-            SetBtn("ldg_guide", Plugin.Cfg.AlwaysShowLandingGuidance.Value ? "LDG GUIDE: ON" : "LDG GUIDE: AUTO", Plugin.Cfg.AlwaysShowLandingGuidance.Value);
+            string ovrMode = GetLandingOverlayModeLabel();
+            bool ovrActive = Plugin.Cfg.EnableNavOverlay.Value;
+            SetBtn("ovr", $"LDG OVR: {ovrMode}", ovrActive);
 
             if (_airfieldText != null)
             {
@@ -330,12 +319,66 @@ namespace TacticalMapMFD.Features
             _infoText.text = $"FIELD: {GetAirbaseName(_activeAirbase)}\nRWY: {rwyLabel}{fieldType}\nDIST: {distKm:F1} KM\nLEN: {len:F0} M";
         }
 
+        private static bool _gearStateInitialized;
+        private static bool _lastGearDeployed;
+
+        private static string GetLandingOverlayModeLabel()
+        {
+            if (Plugin.Cfg == null || !Plugin.Cfg.EnableNavOverlay.Value) return "OFF";
+            return Plugin.Cfg.AlwaysShowLandingGuidance.Value ? "ON" : "AUTO";
+        }
+
+        private static void CycleLandingOverlayMode()
+        {
+            if (Plugin.Cfg == null) return;
+            // AUTO -> ON -> OFF -> AUTO
+            if (!Plugin.Cfg.EnableNavOverlay.Value)
+            {
+                Plugin.Cfg.EnableNavOverlay.Value = true;
+                Plugin.Cfg.AlwaysShowLandingGuidance.Value = false;
+            }
+            else if (!Plugin.Cfg.AlwaysShowLandingGuidance.Value)
+            {
+                Plugin.Cfg.EnableNavOverlay.Value = true;
+                Plugin.Cfg.AlwaysShowLandingGuidance.Value = true;
+            }
+            else
+            {
+                Plugin.Cfg.EnableNavOverlay.Value = false;
+                Plugin.Cfg.AlwaysShowLandingGuidance.Value = false;
+            }
+            MfdMapShell.RequestImmediateRefresh();
+            RefreshPanelStates();
+        }
+
         public static void DrawOverlay()
         {
-            if (Plugin.Cfg == null || !Plugin.Cfg.EnableNavOverlay.Value) return;
+            if (Plugin.Cfg == null) return;
             if (DynamicMap.mapMaximized || GameplayUI.GameIsPaused) return;
-            if (_activeAirbase == null) return;
             if (!GameManager.GetLocalAircraft(out Aircraft ac) || ac == null || ac.disabled) return;
+
+            // When set to ON, toggling landing gear switches the mode to AUTO.
+            // When set to OFF, it stays OFF until changed by the user.
+            bool gearNow = ac.gearDeployed;
+            if (!_gearStateInitialized)
+            {
+                _gearStateInitialized = true;
+                _lastGearDeployed = gearNow;
+            }
+            else if (gearNow != _lastGearDeployed)
+            {
+                _lastGearDeployed = gearNow;
+                if (Plugin.Cfg.EnableNavOverlay.Value && Plugin.Cfg.AlwaysShowLandingGuidance.Value)
+                {
+                    Plugin.Cfg.AlwaysShowLandingGuidance.Value = false;
+                    MfdMapShell.RequestImmediateRefresh();
+                    RefreshPanelStates();
+                }
+            }
+
+            if (!Plugin.Cfg.EnableNavOverlay.Value) return;
+            if (!Plugin.Cfg.AlwaysShowLandingGuidance.Value && !gearNow) return;
+            if (_activeAirbase == null) return;
 
             Camera cam = SceneSingleton<CameraStateManager>.i != null ? SceneSingleton<CameraStateManager>.i.mainCamera : Camera.main;
             if (cam == null) return;

@@ -441,9 +441,9 @@ namespace TacticalMapMFD.Features
                 ReportText("Fuel dump unavailable on helicopters");
                 return;
             }
-            if (!_trackedAircraft.IsServer)
+            if (!TacticalMapMFD.Core.MultiplayerGuard.CanUseFuelDump || !_trackedAircraft.IsServer)
             {
-                ReportText("Fuel dump unavailable for MP clients");
+                ReportText("Fuel dump disabled in multiplayer");
                 return;
             }
 
@@ -474,7 +474,7 @@ namespace TacticalMapMFD.Features
             if (!_dumpFuelActive) return;
 
             Aircraft ac = _trackedAircraft;
-            if (ac == null || ac.disabled || _isHelicopter || !ac.IsServer)
+            if (ac == null || ac.disabled || _isHelicopter || !TacticalMapMFD.Core.MultiplayerGuard.CanUseFuelDump || !ac.IsServer)
             {
                 StopFuelDumpAndCleanupFx();
                 return;
@@ -1399,9 +1399,9 @@ namespace TacticalMapMFD.Features
             WeaponStation st = ac.weaponStations.FirstOrDefault(s => s != null && s.Number == stationNum);
             if (st == null) return;
 
-            if (!ac.IsServer)
+            if (!TacticalMapMFD.Core.MultiplayerGuard.CanUseJettison || !ac.IsServer)
             {
-                ReportText("Jettison unavailable for MP clients (no native game RPC)");
+                ReportText("Jettison disabled in multiplayer");
                 return;
             }
 

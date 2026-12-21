@@ -186,6 +186,8 @@ namespace TacticalMapMFD.UI
             var map = SceneSingleton<DynamicMap>.i;
             if (map == null) return;
 
+            EnsureMapVisible(map);
+
             if (_mfd == null)
             {
                 var found = UnityEngine.Object.FindFirstObjectByType<VirtualMFD>(FindObjectsInactive.Include);
@@ -222,6 +224,77 @@ namespace TacticalMapMFD.UI
                 RefreshInjectedStates();
                 TerrainPalette.EnsureApplied(map);
             }
+        }
+
+        private static float _nextMapVisLogTime;
+
+        /// <summary>
+        /// Self-healing guard: if F1 / Configuration Manager or a camera switch leaves
+        /// DynamicMap invisible while DynamicMap.mapMaximized is still true, restore the
+        /// canvas/background/image visibility immediately and log the culprit once.
+        /// </summary>
+        private static void EnsureMapVisible(DynamicMap map)
+        {
+            bool logNow = Time.unscaledTime >= _nextMapVisLogTime;
+            bool restored = false;
+
+            if (!map.gameObject.activeSelf)
+            {
+                map.gameObject.SetActive(true);
+                restored = true;
+                if (logNow) Plugin.Log?.LogWarning("[Map] Restored DynamicMap.gameObject.activeSelf while mapMaximized was true.");
+            }
+            if (map.maximizedMapCanvas != null)
+            {
+                if (!map.maximizedMapCanvas.gameObject.activeSelf)
+                {
+                    map.maximizedMapCanvas.gameObject.SetActive(true);
+                    restored = true;
+                    if (logNow) Plugin.Log?.LogWarning("[Map] Restored maximizedMapCanvas.gameObject.activeSelf while mapMaximized was true.");
+                }
+                if (!map.maximizedMapCanvas.enabled)
+                {
+                    map.maximizedMapCanvas.enabled = true;
+                    restored = true;
+                    if (logNow) Plugin.Log?.LogWarning("[Map] Restored maximizedMapCanvas.enabled while mapMaximized was true.");
+                }
+            }
+            if (map.mapBackground != null && !map.mapBackground.enabled)
+            {
+                map.mapBackground.enabled = true;
+                restored = true;
+                if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapBackground.enabled while mapMaximized was true.");
+            }
+            if (map.mapImage != null)
+            {
+                if (!map.mapImage.activeSelf)
+                {
+                    map.mapImage.SetActive(true);
+                    restored = true;
+                    if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapImage.activeSelf while mapMaximized was true.");
+                }
+                var img = map.mapImage.GetComponent<Image>();
+                if (img != null)
+                {
+                    if (!img.enabled)
+                    {
+                        img.enabled = true;
+                        restored = true;
+                        if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapImage Image.enabled while mapMaximized was true.");
+                    }
+                    if (img.color.a < 0.05f)
+                    {
+                        var c = img.color;
+                        c.a = 1f;
+                        img.color = c;
+                        restored = true;
+                        if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapImage Image.color.a while mapMaximized was true.");
+                    }
+                }
+            }
+
+            if (restored && logNow)
+                _nextMapVisLogTime = Time.unscaledTime + 5f;
         }
 
         // ==================== 1. TGT PANEL: 'BOX' (JSON-DRIVEN) ====================

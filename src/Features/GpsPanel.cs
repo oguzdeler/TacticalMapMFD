@@ -369,6 +369,11 @@ namespace TacticalMapMFD.Features
                 // TGT (designate GPS coordinate as SPI target — always overrides any prior target/unit)
                 AddBtn(_listContainer, $"tgt_{idx}", "TGT", "laser", w - 114f, y, 38f, rowH, () =>
                 {
+                    if (!MultiplayerGuard.CanUseGpsTargeting)
+                    {
+                        if (_statusLabel != null) _statusLabel.text = "GPS TGT LOCKED (MP NO HOST MOD)";
+                        return;
+                    }
                     GlobalPosition gp = GetWaypointPosition(wp);
                     TgpPanel.SetDesignatedSpi(gp, wp.Name, clearUnitTarget: true);
                     if (TgpPanel.IsActive)

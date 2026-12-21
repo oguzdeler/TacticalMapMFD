@@ -73,6 +73,8 @@ namespace TacticalMapMFD.Features
         private static float _aircraftLaserRange;
         private static bool _hasLaserPod;
         private static bool _isMasked;
+        private static bool _rmbDragging;
+        private static Vector2 _lastMousePos;
 
         // Camera, Volume & RenderTexture
         private static GameObject _camGo;
@@ -82,7 +84,6 @@ namespace TacticalMapMFD.Features
         private static ColorAdjustments _colorAdj;
         private static Aircraft _lastAircraft;
         private static bool _renderHooksAttached;
-        private static bool _savedFogState = true;
         private static bool _savedVolumeState;
 
         // Map UGUI shield (blocks RMB/LMB from reaching map or external mods)
@@ -112,9 +113,10 @@ namespace TacticalMapMFD.Features
         public static bool HasDesignatedSpi => _hasDesignatedSpi;
         public static GlobalPosition DesignatedSpi => _designatedSpi;
         public static string DesignatedSpiLabel => _designatedSpiLabel;
-        public static bool IsLaserActive => _laserOn;
+        public static bool IsLaserActive => _laserOn && MultiplayerGuard.CanUseLaser;
         public static float AircraftLaserRange => _aircraftLaserRange;
         public static bool IsLaserInRange =>
+            MultiplayerGuard.CanUseLaser &&
             _hasLaserPod &&
             _aircraftLaserRange > 10f &&
             !_isMasked &&
@@ -123,6 +125,7 @@ namespace TacticalMapMFD.Features
 
         public static void SetDesignatedSpi(GlobalPosition pos, string label = "SPI", bool clearUnitTarget = false)
         {
+            if (!MultiplayerGuard.CanUseTgpDesignation) return;
             _designatedSpi = pos;
             _designatedSpiLabel = string.IsNullOrWhiteSpace(label) ? "SPI" : label.Trim().ToUpperInvariant();
             _hasDesignatedSpi = true;
@@ -269,6 +272,12 @@ namespace TacticalMapMFD.Features
             });
             AddBtn(panel, "laser", "LSR: OFF", "clear_targets", pad + halfW + 6f, y, halfW, 26f, () =>
             {
+                if (!MultiplayerGuard.CanUseLaser)
+                {
+                    _laserOn = false;
+                    RefreshButtons();
+                    return;
+                }
                 _laserOn = !_laserOn;
                 RefreshButtons();
             });
@@ -382,7 +391,7 @@ namespace TacticalMapMFD.Features
         {
             SetBtnState("active", _active ? "TGP: ACTIVE" : "TGP: OFF", _active);
             SetBtnState("sensor", _sensorMode == TgpSensorMode.IR ? "MODE: IR" : "MODE: COLOR", _sensorMode == TgpSensorMode.IR);
-            SetBtnState("laser", _laserOn ? "LSR: ARMED" : "LSR: OFF", _laserOn);
+            SetBtnState("laser", !MultiplayerGuard.CanUseLaser ? "LSR: MP OFF" : (_laserOn ? "LSR: ARMED" : "LSR: OFF"), MultiplayerGuard.CanUseLaser && _laserOn);
             SetBtnState("mode_area", "AREA", _trackMode == TgpTrackMode.Area);
             SetBtnState("mode_pt", "POINT", _trackMode == TgpTrackMode.Point);
             SetBtnState("mode_mtrk", "MTRK", _trackMode == TgpTrackMode.MovingTrack);
@@ -413,6 +422,7 @@ namespace TacticalMapMFD.Features
 
         private static void DesignateCurrentTarget()
         {
+            if (!MultiplayerGuard.CanUseTgpDesignation) return;
             var hud = SceneSingleton<CombatHUD>.i;
 
             // Toggle OFF if already designated and user clicks DSG again
@@ -660,10 +670,6 @@ namespace TacticalMapMFD.Features
         {
             if (cam == _tgpCam)
             {
-                _savedFogState = RenderSettings.fog;
-                if (_sensorMode == TgpSensorMode.IR)
-                    RenderSettings.fog = false;
-
                 if (_tgpVolume != null)
                 {
                     _savedVolumeState = _tgpVolume.enabled;
@@ -677,7 +683,6 @@ namespace TacticalMapMFD.Features
         {
             if (cam == _tgpCam)
             {
-                RenderSettings.fog = _savedFogState;
                 if (_tgpVolume != null)
                     _tgpVolume.enabled = _savedVolumeState;
             }
@@ -745,14 +750,37 @@ namespace TacticalMapMFD.Features
                 else if (scroll < 0f && _zoomIndex > 0) _zoomIndex--;
             }
 
-            // Mouse RMB drag slewing
+            // Smooth pixel-exact mouse RMB drag slewing (avoids GetAxisRaw stutter & POINT-mode feedback jitter)
             float fovScale = fov / 22.5f;
+            Rect vpForSlew = GetMapViewportRect();
             Vector2 slewDelta = Vector2.zero;
-            if (Input.GetMouseButton(1) && !MapInputRouter.PointerOverMfdUi)
+            bool isSlewing = false;
+            bool rmbHeld = Input.GetMouseButton(1);
+            if (rmbHeld && !MapInputRouter.PointerOverMfdUi)
             {
-                float s = Plugin.Cfg.TgpSlewSpeedMouse.Value * fovScale;
-                slewDelta.x += Input.GetAxisRaw("Mouse X") * s * 10f;
-                slewDelta.y += Input.GetAxisRaw("Mouse Y") * s * 10f;
+                Vector2 mouseNow = Input.mousePosition;
+                if (!_rmbDragging)
+                {
+                    _rmbDragging = true;
+                    _lastMousePos = mouseNow;
+                }
+                else
+                {
+                    Vector2 pxDelta = mouseNow - _lastMousePos;
+                    _lastMousePos = mouseNow;
+                    if (pxDelta.sqrMagnitude > 0.0001f)
+                    {
+                        float degPerPx = fov / Mathf.Max(vpForSlew.height, 200f);
+                        float gain = Mathf.Clamp(Plugin.Cfg.TgpSlewSpeedMouse.Value, 0.05f, 10f) * 2.2f;
+                        slewDelta.x += pxDelta.x * degPerPx * gain;
+                        slewDelta.y += pxDelta.y * degPerPx * gain;
+                        isSlewing = true;
+                    }
+                }
+            }
+            else
+            {
+                _rmbDragging = false;
             }
 
             // HOTAS / Arrow key slewing
@@ -769,9 +797,10 @@ namespace TacticalMapMFD.Features
                 float hs = Plugin.Cfg.TgpSlewSpeedHotas.Value * fovScale * 25f * Time.unscaledDeltaTime;
                 slewDelta.x += hx * hs;
                 slewDelta.y += hy * hs;
+                isSlewing = true;
             }
 
-            if (slewDelta.sqrMagnitude > 0.0001f)
+            if (isSlewing && slewDelta.sqrMagnitude > 0.00001f)
             {
                 _yawDeg = (_yawDeg + slewDelta.x) % 360f;
                 _pitchDeg = Mathf.Clamp(_pitchDeg - slewDelta.y, -25f, 89f);
@@ -784,16 +813,6 @@ namespace TacticalMapMFD.Features
                     _trackedUnit = null;
                     RefreshButtons();
                 }
-                else if (_trackMode == TgpTrackMode.Point)
-                {
-                    // In POINT mode, slewing moves the locked point without breaking lock
-                    _camGo.transform.rotation = Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
-                    if (RaycastCrosshair(out GlobalPosition movedPt, out _))
-                    {
-                        _lockedPoint = movedPt;
-                        _hasPointLock = true;
-                    }
-                }
             }
 
             // Lock/designate shortcut
@@ -803,7 +822,7 @@ namespace TacticalMapMFD.Features
                 RefreshButtons();
             }
 
-            // Apply track stabilization
+            // Apply track stabilization (while actively slewing in POINT mode, follow gimbal directly with zero feedback bounce)
             if (_trackMode == TgpTrackMode.MovingTrack && _trackedUnit != null && !_trackedUnit.disabled)
             {
                 Vector3 toTgt = _trackedUnit.transform.position - mountPos;
@@ -812,6 +831,16 @@ namespace TacticalMapMFD.Features
                 float p = _camGo.transform.eulerAngles.x;
                 _pitchDeg = p > 180f ? p - 360f : p;
                 _laserRangeMeters = toTgt.magnitude;
+            }
+            else if (_trackMode == TgpTrackMode.Point && isSlewing)
+            {
+                _camGo.transform.rotation = Quaternion.Euler(_pitchDeg, _yawDeg, 0f);
+                if (RaycastCrosshair(out GlobalPosition movedPt, out float movedDist))
+                {
+                    _lockedPoint = movedPt;
+                    _hasPointLock = true;
+                    _laserRangeMeters = movedDist;
+                }
             }
             else if (_trackMode == TgpTrackMode.Point && _hasPointLock)
             {
@@ -853,6 +882,7 @@ namespace TacticalMapMFD.Features
 
         private static string GetLaserStatusText()
         {
+            if (!MultiplayerGuard.CanUseLaser) return "LSR: OFF (MP)";
             if (!_hasLaserPod) return "NO LSR POD";
             if (!_laserOn) return $"LSR: OFF (MAX {UnitConverter.DistanceReading(_aircraftLaserRange)})";
             if (_isMasked) return "LSR: MASKED";
@@ -890,6 +920,7 @@ namespace TacticalMapMFD.Features
         private static void DrawSpiHudMarker()
         {
             if (!_hasDesignatedSpi || DynamicMap.mapMaximized || GameplayUI.GameIsPaused) return;
+            if (!MultiplayerGuard.CanUseTgpDesignation) return;
             Camera cam = SceneSingleton<CameraStateManager>.i != null ? SceneSingleton<CameraStateManager>.i.mainCamera : Camera.main;
             if (cam == null) return;
             Vector3 world = _designatedSpi.ToLocalPosition();
@@ -901,19 +932,21 @@ namespace TacticalMapMFD.Features
             float sy = Mathf.Clamp(Screen.height - sp.y, 30f, Screen.height - 30f);
             Color prev = GUI.color;
             Color amber = new Color(1f, 0.84f, 0.22f, 0.96f);
+
             GUI.color = amber;
             Matrix4x4 m = GUI.matrix;
             GUIUtility.RotateAroundPivot(45f, new Vector2(sx, sy));
-            GUI.DrawTexture(new Rect(sx - 8f, sy - 8f, 16f, 16f), _whiteTex);
+            GUI.DrawTexture(new Rect(sx - 6f, sy - 6f, 12f, 12f), _whiteTex);
             GUI.matrix = m;
 
             string distStr = "";
             if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
                 distStr = $" {UnitConverter.DistanceReading(Vector3.Distance(ac.transform.position, world))}";
+
             GUI.color = new Color(0f, 0f, 0f, 0.7f);
-            GUI.Label(new Rect(sx - 119f, sy + 13f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
+            GUI.Label(new Rect(sx - 119f, sy + 11f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
             GUI.color = amber;
-            GUI.Label(new Rect(sx - 120f, sy + 12f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
+            GUI.Label(new Rect(sx - 120f, sy + 10f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
             GUI.color = prev;
         }
 

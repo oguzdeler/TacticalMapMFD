@@ -1,14 +1,17 @@
 using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
+using TacticalMapMFD.Core;
 using UnityEngine;
 
 namespace TacticalMapMFD.Features
 {
     /// <summary>
-    /// Guides laser- and optical-seeking munitions fired by the player aircraft toward the
-    /// active TGP/GPS designated SPI coordinate:
-    ///   - Laser seekers follow the live SPI ONLY while the TGP laser designator is armed (ON).
+    /// Guides Air-to-Ground laser- and optical-seeking munitions fired by the player aircraft
+    /// toward the active TGP/GPS designated SPI coordinate:
+    ///   - A2A munitions are strictly excluded.
+    ///   - Multiplayer fairness rules disable lasing in MP and disable client SPI guidance.
+    ///   - Laser seekers follow the live SPI ONLY while the TGP laser designator is armed &amp; in range.
     ///   - Optical seekers snapshot the SPI once at launch (fire-and-forget) so changing the
     ///     designated target later never redirects already-fired optical munitions.
     /// </summary>
@@ -26,10 +29,15 @@ namespace TacticalMapMFD.Features
         public static void ApplySpiGuidance(MissileSeeker seeker, bool isLaser)
         {
             if (seeker == null) return;
+            if (!MultiplayerGuard.CanUseTgpDesignation) return;
             if (!GameManager.GetLocalAircraft(out Aircraft localAc) || localAc == null) return;
 
             var missile = MissileField?.GetValue(seeker) as Missile;
             if (missile == null || missile.owner != localAc) return;
+
+            // Air-to-Ground munitions ONLY (block A2A weapons)
+            if (!MultiplayerGuard.IsAirToGroundWeapon(missile.GetWeaponInfo()))
+                return;
 
             if (Time.unscaledTime >= _nextPruneTime)
             {
@@ -40,8 +48,8 @@ namespace TacticalMapMFD.Features
 
             if (isLaser)
             {
-                // Laser-guided munitions MUST ONLY guide when the laser is actively ON and in aircraft pod range.
-                if (!TgpPanel.IsLaserActive || !TgpPanel.IsLaserInRange || !TgpPanel.HasDesignatedSpi)
+                // Disable lasing in multiplayer; only guide when laser is actively ON and in aircraft pod range.
+                if (!MultiplayerGuard.CanUseLaser || !TgpPanel.IsLaserActive || !TgpPanel.IsLaserInRange || !TgpPanel.HasDesignatedSpi)
                     return;
 
                 GlobalPosition spi = TgpPanel.DesignatedSpi;
@@ -88,13 +96,17 @@ namespace TacticalMapMFD.Features
     internal static class PatchLaserSeekerSpi
     {
         private static void Postfix(LaserSeeker __instance)
-            => SpiGuidancePatch.ApplySpiGuidance(__instance, isLaser: true);
+        {
+            SpiGuidancePatch.ApplySpiGuidance(__instance, isLaser: true);
+        }
     }
 
     [HarmonyPatch(typeof(OpticalSeeker), nameof(OpticalSeeker.Seek))]
     internal static class PatchOpticalSeekerSpi
     {
         private static void Postfix(OpticalSeeker __instance)
-            => SpiGuidancePatch.ApplySpiGuidance(__instance, isLaser: false);
+        {
+            SpiGuidancePatch.ApplySpiGuidance(__instance, isLaser: false);
+        }
     }
 }

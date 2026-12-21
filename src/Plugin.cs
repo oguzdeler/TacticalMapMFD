@@ -104,6 +104,7 @@ namespace TacticalMapMFD
                 TgpPanel.Cleanup();
                 GpsPanel.Cleanup();
                 NavPanel.Cleanup();
+                FactionFactoryPatch.Cleanup();
                 MfdTooltip.Cleanup();
                 _harmony?.UnpatchSelf();
             }
