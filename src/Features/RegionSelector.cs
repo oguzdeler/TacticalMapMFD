@@ -36,7 +36,7 @@ namespace TacticalMapMFD.Features
 
         public static void Update()
         {
-            if (!Plugin.Cfg.EnableRegionSelect.Value || !DynamicMap.mapMaximized || GameplayUI.GameIsPaused)
+            if (!Plugin.Cfg.EnableRegionSelect.Value || !DynamicMap.mapMaximized || GameplayUI.GameIsPaused || TgpPanel.IsActive)
             {
                 Cancel();
                 return;

@@ -11,7 +11,7 @@
 | `docs/COMPATIBILITY.md` | 127 | Public API v2 (`ITacticalMapApi`) & third-party mod integration guide | `grep -n '^## ' docs/COMPATIBILITY.md` |
 | `docs/VANILLA_MAP_UI_PROPERTIES.md` | 124 | Vanilla `DynamicMap` / MFD UI property notes | `grep -n '^## ' docs/VANILLA_MAP_UI_PROPERTIES.md` |
 | `docs/TODO.md` | 5 | Open items | Read directly |
-| `README.md` | 92 | User-facing overview, features, credits, install | `grep -n '^## ' README.md` |
+| `README.md` | 96 | User-facing overview, features, credits, install | `grep -n '^## ' README.md` |
 
 Use placeholders `<game>` and `<repo>` in docs, code comments, and commit messages. Never commit absolute local paths (e.g., `/home/...`, `/mnt/...`), usernames, or emails.
 
@@ -40,25 +40,30 @@ Target result: **`0 Warning(s), 0 Error(s)`**.
 
 Deploy output: `<game>/BepInEx/plugins/TacticalMapMFD/TacticalMapMFD.dll`.
 
-## Layout (all 19 C# source files)
+## Layout (all 24 C# source files)
 
 | Path | Lines | Top-level types | Architecture ref |
 | --- | --- | --- | --- |
-| `src/Plugin.cs` | 103 | `Plugin` | L1.1 |
-| `src/Settings.cs` | 92 | `TerrainPreset`, `Settings` | L1.7 |
+| `src/Plugin.cs` | 112 | `Plugin` | L1.1 |
+| `src/Settings.cs` | 173 | `TerrainPreset`, `Settings` | L1.7 |
 | `src/Api/ITacticalMapApi.cs` | 89 | `MapInteractionMode`, API interfaces & DTOs | L1.3 |
 | `src/Api/MfdJsonForm.cs` | 736 | `MfdFormDefinition`, `MfdFormField`, `MfdRenderedControl`, `MfdJsonFormParser`, `MfdJsonFormRenderer` | L1.3 |
 | `src/Api/TacticalMapApi.cs` | 253 | `MfdFormEvent`, `TacticalMapApi` | L1.3 |
 | `src/Core/MapAccess.cs` | 45 | `MapAccess` | L1.2 |
-| `src/Core/MapInputRouter.cs` | 207 | `MapInputRouter`, `PatchSelectFromMap`, `PatchAirbaseClickIcon`, `PatchSelectUnitIcon`, `PatchMapControlsFallback` | L1.2 |
+| `src/Core/MapInputRouter.cs` | 213 | `MapInputRouter`, `PatchSelectFromMap`, `PatchAirbaseClickIcon`, `PatchSelectUnitIcon`, `PatchMapControlsFallback` | L1.2 |
+| `src/Core/MapZoomBlockPatch.cs` | 63 | `MapZoomBlockPatch`, `PatchCameraChaseStateZoomBlock`, `PatchCameraOrbitStateZoomBlock` | L1.2 |
 | `src/Core/VanillaWorkarounds.cs` | 58 | `VanillaWorkarounds`, `PatchTargetListDeselectAll` | L1.2 |
+| `src/Features/GpsPanel.cs` | 272 | `GpsWaypointData`, `GpsWaypointStore`, `GpsPanel` | L1.5 |
 | `src/Features/MapAirbasesFeature.cs` | 152 | `MapAirbasesFeature`, `DynamicMapMaximizeAirbasesPatch`, `MapToolTipRefreshAirbasePatch` | L1.5 |
+| `src/Features/MapNavInput.cs` | 498 | `MapNavInput` | L1.5 |
 | `src/Features/NavLandingGuidance.cs` | 102 | `NavLandingGuidance`, `PatchAircraftSetGearReset`, `PatchAirbaseOverlayUpdate`, `PatchAirbaseOverlayLateUpdate`, `PatchPhysicalAirbaseOverlayUpdate`, `PatchPhysicalAirbaseOverlayLateUpdate` | L1.5 |
+| `src/Features/NavPanel.cs` | 615 | `NavPanel` | L1.5 |
 | `src/Features/RegionSelector.cs` | 287 | `RegionSelector` | L1.5 |
 | `src/Features/TerrainPalette.cs` | 292 | `TerrainPalette`, `PatchLoadMapImage`, `PatchDynamicMapMaximizeTerrain` | L1.5 |
 | `src/Features/WpnCycleOrderPatch.cs` | 66 | `WpnCycleOrderPatch`, `WpnRearmPodPatch` | L1.4 |
+| `src/Features/TgpPanel.cs` | 711 | `TgpTrackMode`, `TgpSensorMode`, `TgpPanel` | L1.5 |
 | `src/Features/WpnPanel.cs` | 1,824 | `WpnPanel` | L1.4 |
-| `src/UI/MfdMapShell.cs` | 737 | `MfdMapShell`, `PatchVirtualMfdStart` | L1.3 |
+| `src/UI/MfdMapShell.cs` | 740 | `MfdMapShell`, `PatchVirtualMfdStart` | L1.3 |
 | `src/UI/MfdTheme.cs` | 658 | `MfdTextStyleSpec`, `MfdControlStyleSpec`, `MfdPanelStyleSpec`, `MfdBezelButtonStyleSpec`, `MfdSliderStyleSpec`, `MfdSelectStyleSpec`, `MfdTheme` | L1.3 |
 | `src/UI/MfdUi.cs` | 224 | `MfdPointerShield`, `MfdUi` | L1.3 |
 | `Compat/NoAutopilotCompat.cs` | 1,031 | `NoAutopilotCompat` | L1.6 |

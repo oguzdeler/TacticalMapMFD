@@ -184,7 +184,7 @@ namespace TacticalMapMFD.UI
     {
         // Backward-compatible minimal color accessors (updated automatically when CaptureFromLiveUi runs)
         public static Color PanelBg = new Color(0.06f, 0.08f, 0.08f, 0.88f);
-        public static Color PanelOuterBorder = new Color(0.42f, 0.48f, 0.46f, 0.52f);
+        public static Color PanelOuterBorder = new Color(0.42f, 0.47f, 0.50f, 0.92f);
         public static Color SectionBorder = new Color(0.45f, 0.88f, 0.56f, 0.62f);
         public static Color InputBorder = new Color(0.46f, 0.54f, 0.50f, 0.55f);
         public static Color Ink = new Color(0.45f, 0.92f, 0.56f, 1f);
@@ -271,11 +271,12 @@ namespace TacticalMapMFD.UI
             {
                 float t = (float)y / (h - 1); // 0 = bottom, 1 = top
                 // Subtle frosted cool-slate sheen at top fading into deep translucent dark base
-                float sheen = Mathf.Pow(t, 1.35f);
-                float r = Mathf.Lerp(0.03f, 0.14f, sheen);
-                float g = Mathf.Lerp(0.04f, 0.17f, sheen);
-                float b = Mathf.Lerp(0.045f, 0.18f, sheen);
-                float a = Mathf.Lerp(0.84f, 0.78f, sheen);
+                float sheen = Mathf.Pow(t, 1.5f);
+                // Matches vanilla MAP OPTIONS / TARGET SELECTION / HUD OPTIONS dark navy-charcoal fill
+                float r = Mathf.Lerp(0.032f, 0.058f, sheen);
+                float g = Mathf.Lerp(0.055f, 0.088f, sheen);
+                float b = Mathf.Lerp(0.072f, 0.112f, sheen);
+                float a = Mathf.Lerp(0.93f, 0.90f, sheen);
                 for (int x = 0; x < w; x++)
                     pixels[y * w + x] = new Color(r, g, b, a);
             }
@@ -435,7 +436,7 @@ namespace TacticalMapMFD.UI
             BorderDim = SoftenBorder(spec.ColorDisabled, 0.58f);
             DividerLine = SoftenBorder(spec.ColorEnabled, 0.40f);
             SectionBorder = SoftenBorder(spec.ColorEnabled, 0.58f);
-            PanelOuterBorder = new Color(0.42f, 0.48f, 0.46f, 0.50f);
+            PanelOuterBorder = new Color(0.42f, 0.47f, 0.50f, 0.92f);
             InputBorder = new Color(0.46f, 0.54f, 0.50f, 0.55f);
             ButtonOnBg = spec.BgColor;
             ButtonOffBg = spec.BgColor;

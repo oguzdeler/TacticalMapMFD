@@ -34,8 +34,8 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 ### `WPN` Panel — Weapon Presets, Order, Jettison & Fuel Dump
 - Lists loaded `WeaponStation` groups with live ammo and saved target counts.
 - **`SAVE` / `CLEAR`:** Saves currently selected targets for each weapon station and automatically re-selects them whenever that station becomes active.
-- **`▲` / `▼` & `SKIP`:** Reorders weapon cycling (`NextWeaponStation` / `PreviousWeaponStation`) without moving physical ordnance; depleted stations switch their `JETTISON` button to a toggleable **`SKIP`** button.
-- **`JETTISON`:** Physically drops external munitions unguided with aircraft collisions ignored so hardpoints take no damage (singleplayer/host only; internal bay weapons, lasers, guns, JATO, and cargo cannot be jettisoned).
+- **`▲` / `▼`, `SKIP` & `JETTISON`:** Reorders weapon cycling (`NextWeaponStation` / `PreviousWeaponStation`) without moving physical ordnance. Every weapon station row displays toggleable **`SKIP`** (`SKIP` / `SKIP: ON`) and **`JETTISON`** buttons side by side.
+- **`JETTISON`:** Physically drops external munitions unguided with aircraft collisions ignored so hardpoints take no damage (singleplayer/host only; internal bay weapons, lasers, guns, JATO, and cargo cannot be jettisoned). For tubed/podded weapons (such as `AGR-18` and `AGR-24`), jettisoning also hides the launcher/pod capsule without destroying mounts, and rearms/resupplies cleanly restore pods and sync `weaponIndex` (compatible with vanilla, Ace Combat Style Reloads, and airborne resupply mods).
 - **`DUMP FUEL`:** Fixed-wing toggle (helicopters excluded) that steadily dumps fuel at `0.5%/s` from wingtip mist trails and displays a yellow **`DUMPING FUEL`** HUD indicator while active.
 
 ![WPN panel preview](docs/images/wpn-panel-preview.png)
@@ -69,9 +69,11 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 
 ## Documentation
 
+- [Architecture Overview](docs/ARCHITECTURE.md) — Indexed L0/L1 system diagram, node index, and verified `[HarmonyPatch]` inventory.
+- [AI Agent Guide](docs/CLAUDE.md) — Indexed repository layout, build/deploy commands, and conventions.
 - [Compatibility & JSON Panel Guide](docs/COMPATIBILITY.md) — How to add third-party MFD panels using JSON, input types, standardized style presets, and event callbacks.
 - [Vanilla Map UI Properties](docs/VANILLA_MAP_UI_PROPERTIES.md) — Inspected reference of Nuclear Option's native MFD controls and fields.
-- [Planned Work & TODOs](docs/TODO.md) — Tracked future work (including active panel updating).
+- [Planned Work & TODOs](docs/TODO.md) — Tracked future work (including improved wingtip detection and `MfdJsonForm` review).
 
 ---
 

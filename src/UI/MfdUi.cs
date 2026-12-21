@@ -124,6 +124,122 @@ namespace TacticalMapMFD.UI
             return tmp;
         }
 
+        /// <summary>
+        /// Configures a cloned PALA MFDScreen displayPanel identically to the live TGT/WPN panels:
+        /// matches TGT size, vertically centers, disables leftover PALA scripts, clears children,
+        /// applies frosted backdrop, and attaches MfdPointerShield to block map click-through.
+        /// </summary>
+        public static bool PrepareNativePanel(MFDScreen clonedScreen, out RectTransform dp, out Vector2 size)
+        {
+            dp = null;
+            size = new Vector2(340f, 380f);
+            if (clonedScreen == null || clonedScreen.displayPanel == null) return false;
+            dp = clonedScreen.displayPanel.transform as RectTransform;
+            if (dp == null) return false;
+
+            var tgt = SceneSingleton<TargetListSelector>.i;
+            if (tgt != null && tgt.screen != null && tgt.screen.displayPanel != null)
+            {
+                var rt = tgt.screen.displayPanel.transform as RectTransform;
+                if (rt != null && rt.rect.width > 120f && rt.rect.height > 120f)
+                    size = new Vector2(rt.rect.width, rt.rect.height);
+            }
+
+            dp.localScale = Vector3.one;
+            dp.anchorMin = new Vector2(dp.anchorMin.x, 0.5f);
+            dp.anchorMax = new Vector2(dp.anchorMax.x, 0.5f);
+            dp.pivot = new Vector2(dp.pivot.x, 0.5f);
+            dp.anchoredPosition = new Vector2(dp.anchoredPosition.x, 0f);
+            dp.sizeDelta = size;
+
+            foreach (var mb in clonedScreen.displayPanel.GetComponents<MonoBehaviour>())
+            {
+                if (mb != null && mb != clonedScreen && !(mb is Graphic))
+                    mb.enabled = false;
+            }
+
+            for (int i = dp.childCount - 1; i >= 0; i--)
+                UnityEngine.Object.Destroy(dp.GetChild(i).gameObject);
+
+            MfdTheme.ApplySmoothPanelBackdrop(dp);
+            if (dp.GetComponent<MfdPointerShield>() == null)
+                dp.gameObject.AddComponent<MfdPointerShield>();
+            return true;
+        }
+
+        public static void AddDivider(RectTransform dp, string name, float yTopOffset, float width)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = dp.gameObject.layer;
+            go.transform.SetParent(dp, false);
+            var img = go.AddComponent<Image>();
+            img.color = MfdTheme.DividerLine;
+            img.raycastTarget = false;
+            var rt = img.rectTransform;
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, yTopOffset);
+            rt.sizeDelta = new Vector2(width, 1.5f);
+        }
+
+        /// <summary>
+        /// Draws a vanilla-style green hollow rectangular section box (matching MAP OPTIONS / TGT).
+        /// </summary>
+        public static RectTransform AddSectionBox(RectTransform parent, string name, float x, float yTop, float width, float height)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(x, yTop);
+            rt.sizeDelta = new Vector2(width, height);
+
+            var bg = go.AddComponent<Image>();
+            bg.sprite = MfdTheme.ButtonFillSprite;
+            bg.type = Image.Type.Sliced;
+            bg.color = new Color(0.04f, 0.07f, 0.09f, 0.35f);
+            bg.raycastTarget = false;
+
+            var frameGo = new GameObject("Border", typeof(RectTransform));
+            frameGo.layer = go.layer;
+            frameGo.transform.SetParent(go.transform, false);
+            var frt = (RectTransform)frameGo.transform;
+            frt.anchorMin = Vector2.zero;
+            frt.anchorMax = Vector2.one;
+            frt.offsetMin = Vector2.zero;
+            frt.offsetMax = Vector2.zero;
+            var fImg = frameGo.AddComponent<Image>();
+            fImg.sprite = MfdTheme.ButtonFrameSprite;
+            fImg.type = Image.Type.Sliced;
+            fImg.color = MfdTheme.SoftenBorder(new Color(0.28f, 0.90f, 0.45f, 1f), 0.72f);
+            fImg.raycastTarget = false;
+            return rt;
+        }
+
+        public static TextMeshProUGUI NativeLabel(Transform parent, string name, string text, float fontSize, FontStyles style, TextAlignmentOptions align, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.layer = parent.gameObject.layer;
+            go.transform.SetParent(parent, false);
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            var spec = MfdTheme.Panel.SectionLabelText;
+            if (spec?.Font != null) tmp.font = spec.Font;
+            if (spec?.FontMaterial != null) tmp.fontSharedMaterial = spec.FontMaterial;
+            tmp.text = text;
+            tmp.fontSize = fontSize;
+            tmp.fontStyle = style;
+            tmp.alignment = align;
+            tmp.color = color;
+            tmp.raycastTarget = false;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.overflowMode = TextOverflowModes.Ellipsis;
+            return tmp;
+        }
+
         public static void SetText(TextMeshProUGUI tmp, string value)
         {
             if (tmp != null && tmp.text != value)

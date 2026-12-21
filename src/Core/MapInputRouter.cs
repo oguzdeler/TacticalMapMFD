@@ -92,6 +92,9 @@ namespace TacticalMapMFD.Core
 
         internal static bool ShouldBlockUnitTargeting()
         {
+            if (TgpPanel.IsActive) return true;
+            if (GpsPanel.IsMapPickActive) return true;
+            if (MapNavInput.IsBoxSelecting) return true;
             if (CurrentMode == MapInteractionMode.RegionSelect) return true;
             if (CurrentMode == MapInteractionMode.UiControl) return true;
             if (Plugin.Cfg != null && Plugin.Cfg.FixBaseSelectionConflict.Value && IsPointerOverAirbase(out _)) return true;
@@ -162,13 +165,26 @@ namespace TacticalMapMFD.Core
 
         private static bool Prefix()
         {
-            // Block vanilla map panning/click handling whenever ALT+LMB region select is held or actively dragging.
+            // While TGP viewport is active over the map, TGP owns all input.
+            if (TgpPanel.IsActive)
+                return false;
+
+            // GPS MAP PICK mode: next left-click on the map saves coordinates into GPS list.
+            if (GpsPanel.IsMapPickActive && Input.GetMouseButtonDown(0) && !MapInputRouter.PointerOverMfdUi)
+            {
+                var map = SceneSingleton<DynamicMap>.i;
+                if (map != null && map.TryGetCursorCoordinates(out GlobalPosition gp))
+                    GpsPanel.CompleteMapPick(gp);
+                return false;
+            }
+
+            // Block vanilla map panning/click handling whenever ALT+LMB or HOTAS region select is active.
             bool altLmbHeld = Plugin.Cfg != null && Plugin.Cfg.EnableRegionSelect.Value
                 && RegionSelector.ModifierHeld()
                 && (Input.GetMouseButton(0) || Input.GetMouseButtonDown(0))
                 && !MapInputRouter.PointerOverMfdUi;
 
-            if (RegionSelector.IsDragging || altLmbHeld)
+            if (RegionSelector.IsDragging || MapNavInput.IsBoxSelecting || altLmbHeld)
                 return false;
 
             return true;
@@ -176,7 +192,7 @@ namespace TacticalMapMFD.Core
 
         private static void Postfix(DynamicMap __instance)
         {
-            if (__instance == null || !DynamicMap.mapMaximized) return;
+            if (__instance == null || !DynamicMap.mapMaximized || TgpPanel.IsActive) return;
             if (!Plugin.Cfg.EnableMouseWheelZoomFallback.Value) return;
             if (GameManager.playerInput == null || GameManager.gameState == GameState.Editor) return;
             if (MapInputRouter.PointerOverMfdUi || RegionSelector.IsDragging) return;

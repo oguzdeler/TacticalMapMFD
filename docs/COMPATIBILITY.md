@@ -21,7 +21,7 @@ A reference template is included in **[`Compat/TemplateCompat.cs`](../Compat/Tem
 ## 2. How Compatibility Works
 
 1. **Copy the template:** Start from [`Compat/TemplateCompat.cs`](../Compat/TemplateCompat.cs), rename the class, set `Enabled = true` (or gate it on `Chainloader.PluginInfos.ContainsKey(TargetPluginGuid)`), and replace the placeholder labels.
-2. **Claim a free bezel slot** on `VirtualMFD` (see `MfdMapShell.InstallTemplateCompatPanel`).
+2. **Claim a free bezel slot** on `VirtualMFD` via the shared `MfdMapShell.InstallClonedPalaPanel(...)` helper (used by `InstallTemplateCompatPanel`, `InstallAutopilotCompatPanel`, and `InstallWpnPanel`).
 3. **Build the panel** using `MfdTheme.ApplySmoothPanelBackdrop(...)` and render controls directly with `MfdJsonFormRenderer.CreatePresetButton(...)` (or optionally `MfdJsonFormRenderer.Render(container, json, onLocalEvent)`).
 4. **Wire behavior & live updates in C#** via event callbacks, soft reflection, and `LateUpdate()`.
 

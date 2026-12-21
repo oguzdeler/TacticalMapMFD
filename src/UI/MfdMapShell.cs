@@ -47,7 +47,6 @@ namespace TacticalMapMFD.UI
         private static bool _needsInstall;
         private static bool _tgtInjected;
         private static bool _mapInjected;
-        private static bool _hudInjected;
         private static bool _eventsSubscribed;
         private static float _nextRefreshTime;
 
@@ -88,14 +87,7 @@ namespace TacticalMapMFD.UI
             ]
         }";
 
-        private const string HudLdgJson = @"{
-            ""formId"": ""tacticalmap.hud"",
-            ""target"": ""hud"",
-            ""clearContainer"": true,
-            ""fields"": [
-                { ""id"": ""ldg_guide"", ""type"": ""toggle"", ""label"": ""LDG GUIDE: AUTO"", ""stylePreset"": ""hud_toggle"", ""onClick"": ""toggle_ldg_guide"" }
-            ]
-        }";
+
 
         internal static void OnVirtualMfdReady(VirtualMFD mfd)
         {
@@ -206,7 +198,7 @@ namespace TacticalMapMFD.UI
             // Inject JSON-driven controls into TGT, MAP, and HUD once each singleton is ready
             if (!_tgtInjected) TryInjectTgtBoxButton();
             if (!_mapInjected) TryInjectMapOptionsButtons();
-            if (!_hudInjected) TryInjectHudLandingButton();
+            // LDG GUIDE removed from HUD OPTIONS; controlled from NAV panel
 
             if (_mfd != null && _needsInstall && MfdTheme.HasCapturedTargetSelector)
             {
@@ -215,6 +207,9 @@ namespace TacticalMapMFD.UI
                     InstallTemplateCompatPanel(_mfd);
                 InstallAutopilotCompatPanel(_mfd);
                 InstallWpnPanel(_mfd);
+                InstallClonedPalaPanel(_mfd, "tgp", "TGP", "TacticalMapMFD_TgpScreen", TgpPanel.Build, "[TGP]");
+                InstallClonedPalaPanel(_mfd, "gps", "GPS", "TacticalMapMFD_GpsScreen", GpsPanel.Build, "[GPS]");
+                InstallClonedPalaPanel(_mfd, "nav", "NAV", "TacticalMapMFD_NavScreen", NavPanel.Build, "[NAV]");
                 InstallExternalPages(_mfd);
             }
 
@@ -277,6 +272,7 @@ namespace TacticalMapMFD.UI
                 brt.offsetMin = Vector2.zero;
                 brt.offsetMax = Vector2.zero;
                 btn.onClick.AddListener(() => TacticalMapApi.NotifyFormEvent(def.formId, f.id, "onClick", f.onClick, (!Plugin.Cfg.EnableRegionSelect.Value).ToString()));
+                MfdTooltip.Attach(btn.gameObject, "Toggle ALT+drag rectangular box selection on the map.");
 
                 _controls["box"] = new MfdRenderedControl { Id = "box", StylePreset = f.stylePreset, FrameImage = frameImg, Label = tmp, Style = style };
             }
@@ -394,50 +390,6 @@ namespace TacticalMapMFD.UI
             }
         }
 
-        // ==================== 3. HUD PANEL: EXPAND HEIGHT & ADD 'LDG GUIDE' (JSON-DRIVEN) ====================
-        private static void TryInjectHudLandingButton()
-        {
-            var hudOpts = SceneSingleton<HUDOptions>.i;
-            if (hudOpts == null || hudOpts.screen == null || hudOpts.screen.displayPanel == null)
-                return;
-
-            var panelRt = hudOpts.screen.displayPanel.transform as RectTransform;
-            if (panelRt == null) return;
-
-            if (panelRt.Find("TacticalMapMFD_LdgGuide") != null)
-            {
-                _hudInjected = true;
-                return;
-            }
-
-            MfdTheme.CaptureFromLiveUi(_mfd);
-            if (!MfdTheme.HasCapturedHudOptions) return;
-
-            const float extraHeight = 48f;
-            panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, panelRt.sizeDelta.y + extraHeight);
-            panelRt.anchoredPosition = new Vector2(panelRt.anchoredPosition.x, panelRt.anchoredPosition.y - extraHeight * (1f - panelRt.pivot.y));
-
-            var def = MfdJsonFormParser.Parse(HudLdgJson);
-            if (def?.fields != null && def.fields.Length > 0)
-            {
-                var f = def.fields[0];
-                var style = MfdTheme.GetControl(f.stylePreset);
-                var btn = MfdJsonFormRenderer.CreatePresetButton(panelRt, "TacticalMapMFD_LdgGuide", f.label, style, Plugin.Cfg.AlwaysShowLandingGuidance.Value, out Image frameImg, out TextMeshProUGUI tmp);
-                var rt = (RectTransform)btn.transform;
-                rt.anchorMin = new Vector2(0.5f, 0f);
-                rt.anchorMax = new Vector2(0.5f, 0f);
-                rt.pivot = new Vector2(0.5f, 0f);
-                rt.anchoredPosition = new Vector2(0f, 12f);
-                rt.sizeDelta = new Vector2(190f, 28f);
-
-                btn.onClick.AddListener(() => TacticalMapApi.NotifyFormEvent(def.formId, f.id, "onClick", f.onClick, (!Plugin.Cfg.AlwaysShowLandingGuidance.Value).ToString()));
-                _controls["ldg_guide"] = new MfdRenderedControl { Id = "ldg_guide", StylePreset = f.stylePreset, FrameImage = frameImg, Label = tmp, Style = style };
-            }
-
-            _hudInjected = true;
-            Plugin.Log?.LogInfo("[UI] Expanded HUD OPTIONS (+48px) and injected JSON-driven 'LDG GUIDE' toggle.");
-        }
-
         // ==================== 4. CLONED PALA PANELS (TEMPLATE / AP / WPN) ====================
         private static void InstallTemplateCompatPanel(VirtualMFD mfd)
         {
@@ -511,6 +463,36 @@ namespace TacticalMapMFD.UI
             if (btnHighlight != null) clonedScreen.highlight = btnHighlight;
 
             buildAction?.Invoke(clonedScreen);
+
+            // Auto-position panel on the SAME side as its bezel button using a VANILLA reference screen
+            if (clonedScreen.displayPanel != null)
+            {
+                MFDScreen vanillaRef = screens.FirstOrDefault(s => s != null && s != clonedScreen && !s.name.StartsWith("TacticalMapMFD_") && s.displayPanel != null);
+                if (vanillaRef != null && clonedScreen.transform.parent != vanillaRef.transform.parent)
+                    clonedScreen.transform.SetParent(vanillaRef.transform.parent, false);
+
+                if (isLeft != palaOnLeft)
+                {
+                    var dp = clonedScreen.displayPanel.transform as RectTransform;
+                    var refRt = vanillaRef != null ? vanillaRef.displayPanel.transform as RectTransform : null;
+                    if (dp != null && refRt != null)
+                    {
+                        dp.anchorMin = new Vector2(refRt.anchorMin.x, dp.anchorMin.y);
+                        dp.anchorMax = new Vector2(refRt.anchorMax.x, dp.anchorMax.y);
+                        dp.pivot = new Vector2(refRt.pivot.x, dp.pivot.y);
+                        dp.anchoredPosition = new Vector2(refRt.anchoredPosition.x, dp.anchoredPosition.y);
+                    }
+                    else if (dp != null)
+                    {
+                        float oldMinX = dp.anchorMin.x;
+                        float oldMaxX = dp.anchorMax.x;
+                        dp.anchorMin = new Vector2(1f - oldMaxX, dp.anchorMin.y);
+                        dp.anchorMax = new Vector2(1f - oldMinX, dp.anchorMax.y);
+                        dp.pivot = new Vector2(1f - dp.pivot.x, dp.pivot.y);
+                        dp.anchoredPosition = new Vector2(-dp.anchoredPosition.x, dp.anchoredPosition.y);
+                    }
+                }
+            }
 
             while (screens.Count <= slot) screens.Add(null);
             screens[slot] = clonedScreen;
@@ -621,7 +603,6 @@ namespace TacticalMapMFD.UI
             SetCtrl("all_bases", "ALL BASES", Plugin.Cfg.ShowAllFactionBases.Value);
 
             bool ldg = Plugin.Cfg.AlwaysShowLandingGuidance.Value;
-            SetCtrl("ldg_guide", ldg ? "LDG GUIDE: ON" : "LDG GUIDE: AUTO", ldg);
         }
 
         private static void SetCtrl(string id, string text, bool enabled)
@@ -709,7 +690,6 @@ namespace TacticalMapMFD.UI
             _hookedButtons.Clear();
             _tgtInjected = false;
             _mapInjected = false;
-            _hudInjected = false;
         }
 
         public static void Cleanup()

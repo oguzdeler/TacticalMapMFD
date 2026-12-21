@@ -50,6 +50,7 @@ namespace TacticalMapMFD
             try
             {
                 MapInputRouter.Update();
+                MapNavInput.Update();
                 RegionSelector.Update();
             }
             catch (Exception ex)
@@ -64,6 +65,8 @@ namespace TacticalMapMFD
             {
                 MfdMapShell.LateUpdate();
                 WpnPanel.LateUpdate();
+                TgpPanel.LateUpdate();
+                NavPanel.LateUpdate();
             }
             catch (Exception ex)
             {
@@ -75,9 +78,13 @@ namespace TacticalMapMFD
         {
             try
             {
+                NavPanel.DrawOverlay();
+                TgpPanel.DrawOverlay();
+                MapNavInput.DrawOverlay();
                 RegionSelector.DrawOverlay();
                 WpnPanel.DrawHudOverlay();
                 TacticalMapApi.InvokeOverlayDraw();
+                MfdTooltip.DrawOverlay();
             }
             catch (Exception ex)
             {
@@ -92,6 +99,10 @@ namespace TacticalMapMFD
                 MfdMapShell.Cleanup();
                 TerrainPalette.RestoreOriginal();
                 RegionSelector.Cleanup();
+                MapNavInput.Cleanup();
+                TgpPanel.Cleanup();
+                NavPanel.Cleanup();
+                MfdTooltip.Cleanup();
                 _harmony?.UnpatchSelf();
             }
             catch (Exception ex)

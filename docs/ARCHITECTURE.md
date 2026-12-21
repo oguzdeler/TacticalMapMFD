@@ -1,4 +1,4 @@
-<!-- ARCH-VERSION: 1.1.0 -->
+<!-- ARCH-VERSION: 1.2.0 -->
 
 # TacticalMapMFD — Architecture
 
@@ -115,27 +115,32 @@ Legend: **Blue** = TacticalMapMFD (`src/`, `Compat/`), **Amber** = Nuclear Optio
 
 ### L1.7 Configuration & settings (`src/Settings.cs`)
 
-- **`Settings` & `TerrainPreset`** (`src/Settings.cs`, 92 lines): Defines 5 BepInEx config sections and 11 `ConfigEntry` bindings, persisted to `<game>/BepInEx/config/com.nuclearoption.tacticalmapmfd.cfg`.
+- **`Settings` & `TerrainPreset`** (`src/Settings.cs`, 92 lines): Defines 8 BepInEx config sections and 32 `ConfigEntry` bindings, persisted to `<game>/BepInEx/config/com.nuclearoption.tacticalmapmfd.cfg`.
 
 ## Node index
 
 | File | Lines | Top-level types | Role |
 | --- | --- | --- | --- |
-| `src/Plugin.cs` | 103 | `Plugin` | Entry point, Harmony bootstrap, Unity lifecycle |
-| `src/Settings.cs` | 92 | `TerrainPreset`, `Settings` | BepInEx config (5 sections, 11 entries) |
+| `src/Plugin.cs` | 112 | `Plugin` | Entry point, Harmony bootstrap, Unity lifecycle |
+| `src/Settings.cs` | 173 | `TerrainPreset`, `Settings` | BepInEx config (8 sections, 32 entries) |
 | `src/Api/ITacticalMapApi.cs` | 89 | `MapInteractionMode`, interfaces/DTOs | Public API v2 contracts |
 | `src/Api/MfdJsonForm.cs` | 736 | `MfdFormDefinition`, `MfdFormField`, `MfdRenderedControl`, `MfdJsonFormParser`, `MfdJsonFormRenderer` | JSON form parser & native MFD renderer |
 | `src/Api/TacticalMapApi.cs` | 253 | `MfdFormEvent`, `TacticalMapApi` | Public API v2 implementation |
 | `src/Core/MapAccess.cs` | 45 | `MapAccess` | Cached Harmony `FieldRef` accessors for `DynamicMap` |
-| `src/Core/MapInputRouter.cs` | 207 | `MapInputRouter`, `PatchSelectFromMap`, `PatchAirbaseClickIcon`, `PatchSelectUnitIcon`, `PatchMapControlsFallback` | Map click/icon routing patches |
+| `src/Core/MapInputRouter.cs` | 213 | `MapInputRouter`, `PatchSelectFromMap`, `PatchAirbaseClickIcon`, `PatchSelectUnitIcon`, `PatchMapControlsFallback` | Map click/icon routing patches |
+| `src/Core/MapZoomBlockPatch.cs` | 63 | `MapZoomBlockPatch`, `PatchCameraChaseStateZoomBlock`, `PatchCameraOrbitStateZoomBlock` | Blocks camera zoom leak while map is open |
 | `src/Core/VanillaWorkarounds.cs` | 58 | `VanillaWorkarounds`, `PatchTargetListDeselectAll` | Isolated vanilla bug workarounds |
+| `src/Features/GpsPanel.cs` | 272 | `GpsWaypointData`, `GpsWaypointStore`, `GpsPanel` | GPS coordinate target manager & JSON persistence |
 | `src/Features/MapAirbasesFeature.cs` | 152 | `MapAirbasesFeature`, `DynamicMapMaximizeAirbasesPatch`, `MapToolTipRefreshAirbasePatch` | Base status overlay & tooltips (`NoMapAirbases`) |
+| `src/Features/MapNavInput.cs` | 498 | `MapNavInput` | Keyboard/HOTAS map nav & area box select |
 | `src/Features/NavLandingGuidance.cs` | 102 | `NavLandingGuidance`, `PatchAircraftSetGearReset`, `PatchAirbaseOverlayUpdate`, `PatchAirbaseOverlayLateUpdate`, `PatchPhysicalAirbaseOverlayUpdate`, `PatchPhysicalAirbaseOverlayLateUpdate` | Gear reset & airbase landing overlays |
+| `src/Features/NavPanel.cs` | 615 | `NavPanel` | NAV MFD panel & enhanced landing HUD overlay |
 | `src/Features/RegionSelector.cs` | 287 | `RegionSelector` | `ALT+drag` map multi-select |
 | `src/Features/TerrainPalette.cs` | 292 | `TerrainPalette`, `PatchLoadMapImage`, `PatchDynamicMapMaximizeTerrain` | Map terrain palette presets |
 | `src/Features/WpnCycleOrderPatch.cs` | 66 | `WpnCycleOrderPatch`, `WpnRearmPodPatch` | Custom cycle order & universal reload/pod restoration |
+| `src/Features/TgpPanel.cs` | 711 | `TgpTrackMode`, `TgpSensorMode`, `TgpPanel` | Targeting pod MFD panel & camera viewport |
 | `src/Features/WpnPanel.cs` | 1,824 | `WpnPanel` | WPN MFD panel, skip/jettison, tube pod hide, fuel dump |
-| `src/UI/MfdMapShell.cs` | 737 | `MfdMapShell`, `PatchVirtualMfdStart` | Cloned bezel panels (`InstallClonedPalaPanel`) & injections |
+| `src/UI/MfdMapShell.cs` | 740 | `MfdMapShell`, `PatchVirtualMfdStart` | Cloned bezel panels (`InstallClonedPalaPanel`) & injections |
 | `src/UI/MfdTheme.cs` | 658 | `MfdTextStyleSpec`, `MfdControlStyleSpec`, `MfdPanelStyleSpec`, `MfdBezelButtonStyleSpec`, `MfdSliderStyleSpec`, `MfdSelectStyleSpec`, `MfdTheme` | Native frosted MFD styling & 9-slice sprites |
 | `src/UI/MfdUi.cs` | 224 | `MfdPointerShield`, `MfdUi` | Pointer blocking & UI helper builders |
 | `Compat/NoAutopilotCompat.cs` | 1,031 | `NoAutopilotCompat` | Soft reflection compat for `NOAutopilot` |
@@ -165,6 +170,8 @@ Legend: **Blue** = TacticalMapMFD (`src/`, `Compat/`), **Amber** = Nuclear Optio
 | `WeaponManager.PreviousWeaponStation` | `[HarmonyPatch]` | `src/Features/WpnCycleOrderPatch.cs` | Custom cycle order & skip |
 | `WeaponStation.Rearm(int)` | Prefix + Postfix | `src/Features/WpnCycleOrderPatch.cs` | Restores pods & syncs `weaponIndex` |
 | `WeaponStation.SetAmmoLevel(float)` | Prefix + Postfix | `src/Features/WpnCycleOrderPatch.cs` | Restores pods & syncs `weaponIndex` |
+| `CameraChaseState.UpdateState` | `[HarmonyPatch]` | `src/Core/MapZoomBlockPatch.cs` | Blocks `Zoom View`/`FOV` leak while map is open |
+| `CameraOrbitState.Inputs` | `[HarmonyPatch]` | `src/Core/MapZoomBlockPatch.cs` | Blocks `Zoom View`/`FOV` leak while map is open |
 | `VirtualMFD.Start` | `[HarmonyPatch]` | `src/UI/MfdMapShell.cs` | Installs cloned MFD panels & JSON injections |
 
 ## Keeping this current
