@@ -6,6 +6,7 @@
 
 | File | Lines | Purpose | How to slice |
 | --- | --- | --- | --- |
+| `HOW_TO_USE.md` | ~125 | Player-facing guide for every panel, hotkey, icon, rename lock, and MP rule | Read directly |
 | `docs/CLAUDE.md` | 101 | Agent rules, build/deploy commands, layout table, conventions | `grep -n '^## ' docs/CLAUDE.md` |
 | `docs/ARCHITECTURE.md` | 175 | L0 Mermaid map, L1 subsystem flows, node index, all `[HarmonyPatch]` targets | `grep -n '^## ' docs/ARCHITECTURE.md` |
 | `docs/COMPATIBILITY.md` | 127 | Public API v2 (`ITacticalMapApi`) & third-party mod integration guide | `grep -n '^## ' docs/COMPATIBILITY.md` |
@@ -18,7 +19,7 @@ Use placeholders `<game>` and `<repo>` in docs, code comments, and commit messag
 ## Project snapshot
 
 - **Plugin:** `Tactical Map MFD` (`com.nuclearoption.tacticalmapmfd`)
-- **Version:** `1.2.0-rc.1` (`TacticalMapMFD.csproj`, `src/Plugin.cs`, `README.md`)
+- **Version:** `1.2.0` (`TacticalMapMFD.csproj`, `src/Plugin.cs`, `README.md`)
 - **Public API:** `ApiVersion = 2` (`src/Api/TacticalMapApi.cs`)
 - **Target:** Nuclear Option (Unity 6 Mono, `net48`, `LangVersion=latest`, `Nullable=disable`, BepInEx 5 + HarmonyX)
 - **Project file:** `TacticalMapMFD.csproj` (excludes `tools/**`, sets `GenerateDocumentationFile=true`)

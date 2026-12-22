@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TacticalMapMFD.Api;
+using TacticalMapMFD.Core;
 using TacticalMapMFD.UI;
 using TMPro;
 using UnityEngine;
@@ -316,7 +317,7 @@ namespace TacticalMapMFD.Features
             string fieldType = (!_isPad && _activeRunway != null && _activeRunway.Length < Plugin.Cfg.NavShortFieldLengthMeters.Value)
                 ? " [SHORT]" : "";
 
-            _infoText.text = $"FIELD: {GetAirbaseName(_activeAirbase)}\nRWY: {rwyLabel}{fieldType}\nDIST: {distKm:F1} KM\nLEN: {len:F0} M";
+            _infoText.text = $"FIELD: {GetAirbaseName(_activeAirbase)}\nRWY: {rwyLabel}{fieldType}\nDIST: {UnitConverter.DistanceReading(distKm * 1000f)}\nLEN: {UnitConverter.AltitudeReading(len)}";
         }
 
         private static bool _gearStateInitialized;
@@ -446,6 +447,13 @@ namespace TacticalMapMFD.Features
             float locAngleDeg = alongTrack > 50f ? Mathf.Atan2(crossTrack, alongTrack) * Mathf.Rad2Deg : 0f;
             float gsAngleErrDeg = alongTrack > 50f ? Mathf.Atan2(altError, alongTrack) * Mathf.Rad2Deg : 0f;
             float hdgErr = Mathf.DeltaAngle(headingDeg, courseDeg);
+            // Hide approach lining-up lines (glide-slope line, runway box, compass bug) while on the ground / taking off
+            bool isOnGround = ac.radarAlt < 3.0f;
+            if (isOnGround)
+            {
+                return;
+            }
+
             bool roughlyLinedUp = alongTrack > 100f && Mathf.Abs(hdgErr) < 42f && Mathf.Abs(locAngleDeg) < 20f && distMeters < 20000f;
 
             Color green = new Color(0.32f, 1.0f, 0.56f, 0.92f);
@@ -454,10 +462,10 @@ namespace TacticalMapMFD.Features
 
             Color prev = GUI.color;
 
+            float cx = Screen.width * 0.5f;
             // 1. Compass line-up marker at top center
             float compassY = 38f;
             float compassW = 260f;
-            float cx = Screen.width * 0.5f;
             Rect cBar = new Rect(cx - compassW * 0.5f, compassY, compassW, 2f);
             GUI.color = green;
             GUI.DrawTexture(cBar, _whiteTex);
@@ -480,30 +488,37 @@ namespace TacticalMapMFD.Features
             Vector3 gsTop = threshold - rwyDir * 3000f + Vector3.up * (3000f * Mathf.Tan(gsRad));
             DrawWorldLine(cam, threshold, gsTop, new Color(0.32f, 1.0f, 0.56f, 0.55f), 1.5f);
 
-            // 3. Localizer & Glide slope scales with diamonds (appear once roughly lined up)
+            // 3. Localizer & Glide slope scales with diamonds (styled & spaced to match the 3D HUD without overlapping ladders/readouts)
+            float uiScale = Mathf.Clamp(Screen.height / 1080f, 0.75f, 1.6f);
+            Color hudGreen = new Color(0.55f, 1.0f, 0.72f, 0.85f);
+            float cy = Screen.height * 0.5f;
+
             if (roughlyLinedUp)
             {
-                float cy = Screen.height * 0.5f;
-                // Horizontal centreline scale (fly toward diamond: if right of centerline, diamond is left)
-                float locScaleW = 160f;
-                float locY = cy + 120f;
-                GUI.color = green;
+                // Horizontal centreline scale cleanly below the pitch ladder
+                float locScaleW = 160f * uiScale;
+                float locY = cy + 148f * uiScale;
+                GUI.color = hudGreen;
                 GUI.DrawTexture(new Rect(cx - locScaleW * 0.5f, locY, locScaleW, 1.5f), _whiteTex);
-                GUI.DrawTexture(new Rect(cx - 0.75f, locY - 6f, 1.5f, 12f), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - 0.75f, locY - 6f * uiScale, 1.5f, 12f * uiScale), _whiteTex);
+                GUI.DrawTexture(new Rect(cx - locScaleW * 0.5f, locY - 4f * uiScale, 1.5f, 8f * uiScale), _whiteTex);
+                GUI.DrawTexture(new Rect(cx + locScaleW * 0.5f - 1.5f, locY - 4f * uiScale, 1.5f, 8f * uiScale), _whiteTex);
                 float locNorm = Mathf.Clamp(-locAngleDeg / 6f, -1f, 1f);
-                DrawDiamond(new Vector2(cx + locNorm * (locScaleW * 0.5f), locY), 7f, green);
+                DrawDiamond(new Vector2(cx + locNorm * (locScaleW * 0.5f), locY), 6.5f * uiScale, hudGreen);
 
-                // Vertical glide slope scale (fly toward diamond: if too high, diamond is below)
-                float gsScaleH = 160f;
-                float gsX = cx + 170f;
-                GUI.color = green;
+                // Vertical glide slope scale cleanly outside the right pitch ladder
+                float gsScaleH = 136f * uiScale;
+                float gsX = cx + 195f * uiScale;
+                GUI.color = hudGreen;
                 GUI.DrawTexture(new Rect(gsX, cy - gsScaleH * 0.5f, 1.5f, gsScaleH), _whiteTex);
-                GUI.DrawTexture(new Rect(gsX - 6f, cy - 0.75f, 12f, 1.5f), _whiteTex);
+                GUI.DrawTexture(new Rect(gsX - 6f * uiScale, cy - 0.75f, 12f * uiScale, 1.5f), _whiteTex);
+                GUI.DrawTexture(new Rect(gsX - 4f * uiScale, cy - gsScaleH * 0.5f, 8f * uiScale, 1.5f), _whiteTex);
+                GUI.DrawTexture(new Rect(gsX - 4f * uiScale, cy + gsScaleH * 0.5f - 1.5f, 8f * uiScale, 1.5f), _whiteTex);
                 float gsNorm = Mathf.Clamp(gsAngleErrDeg / 2.5f, -1f, 1f);
-                DrawDiamond(new Vector2(gsX, cy + gsNorm * (gsScaleH * 0.5f)), 7f, green);
+                DrawDiamond(new Vector2(gsX, cy + gsNorm * (gsScaleH * 0.5f)), 6.5f * uiScale, hudGreen);
             }
 
-            // 4. TGT Speed above Airspeed (weight-adjusted, warning when >5% slow, NOT shown for pads)
+            // 4. TGT Speed above the 3D HUD airspeed block (uses active HUD speed unit, warning when >5% slow, NOT shown for pads)
             float curSpd = ac.speed;
             if (!_isPad)
             {
@@ -517,20 +532,28 @@ namespace TacticalMapMFD.Features
 
                 GUI.color = Color.white;
                 var spdStyle = tooSlow ? _warnStyle : _labelStyle;
-                float spdX = cx - 220f;
-                float spdY = Screen.height * 0.5f - 24f;
-                GUI.Label(new Rect(spdX - 65f, spdY - 22f, 130f, 20f), $"TGT {tgtSpd * 1.94384f:F0} KT", spdStyle);
-                GUI.Label(new Rect(spdX - 65f, spdY, 130f, 20f), $"IAS {curSpd * 1.94384f:F0} KT", _labelStyle);
+                float spdX = cx - 235f * uiScale;
+                float spdY = cy - 118f * uiScale;
+                GUI.Label(new Rect(spdX - 75f * uiScale, spdY, 150f * uiScale, 20f * uiScale), $"TGT {UnitConverter.SpeedReading(tgtSpd)}", spdStyle);
+                GUI.Label(new Rect(spdX - 75f * uiScale, spdY + 19f * uiScale, 150f * uiScale, 20f * uiScale), $"IAS {UnitConverter.SpeedReading(curSpd)}", _labelStyle);
             }
 
-            // 5. TGT Sink rate above Climb rate
+            // 5. TGT Sink rate above the 3D HUD V/S block (clear of pitch ladder and vertical speed readout)
             float curVs = ac.rb != null ? ac.rb.linearVelocity.y : 0f;
             float groundSpd = ac.rb != null ? new Vector2(ac.rb.linearVelocity.x, ac.rb.linearVelocity.z).magnitude : curSpd;
             float tgtSink = -Mathf.Max(1.5f, groundSpd * Mathf.Tan(gsRad));
-            float vsX = cx + 220f;
-            float vsY = Screen.height * 0.5f - 24f;
-            GUI.Label(new Rect(vsX - 65f, vsY - 22f, 130f, 20f), $"TGT {tgtSink:F1} M/S", _labelStyle);
-            GUI.Label(new Rect(vsX - 65f, vsY, 130f, 20f), $"V/S {curVs:+0.0;-0.0;0.0} M/S", curVs < tgtSink * 1.5f ? _warnStyle : _labelStyle);
+            float vsX = cx + 235f * uiScale;
+            float vsY = cy - 118f * uiScale;
+            if (HudUnitPatch.AltitudeUnit == HudAltitudeUnit.Feet)
+            {
+                GUI.Label(new Rect(vsX - 75f * uiScale, vsY, 150f * uiScale, 20f * uiScale), $"TGT {tgtSink * 196.8504f:F0} FPM", _labelStyle);
+                GUI.Label(new Rect(vsX - 75f * uiScale, vsY + 19f * uiScale, 150f * uiScale, 20f * uiScale), $"V/S {curVs * 196.8504f:+0;-0;0} FPM", curVs < tgtSink * 1.5f ? _warnStyle : _labelStyle);
+            }
+            else
+            {
+                GUI.Label(new Rect(vsX - 75f * uiScale, vsY, 150f * uiScale, 20f * uiScale), $"TGT {tgtSink:F1} M/S", _labelStyle);
+                GUI.Label(new Rect(vsX - 75f * uiScale, vsY + 19f * uiScale, 150f * uiScale, 20f * uiScale), $"V/S {curVs:+0.0;-0.0;0.0} M/S", curVs < tgtSink * 1.5f ? _warnStyle : _labelStyle);
+            }
 
             // 6. Field / Runway / Distance / Course following player view + callouts
             Vector3 sp = cam.WorldToScreenPoint(threshold);
@@ -543,7 +566,7 @@ namespace TacticalMapMFD.Features
             }
 
             string header = $"{GetAirbaseName(_activeAirbase)}  RWY {rwyName}";
-            string metrics = $"{distMeters / 1000f:F1} KM  CRS {courseDeg:000}°";
+            string metrics = $"{UnitConverter.DistanceReading(distMeters)}  CRS {courseDeg:000}°";
             DrawShadowLabel(new Rect(labelX - 240f, labelY, 480f, 26f), header, _centerStyle);
             DrawShadowLabel(new Rect(labelX - 240f, labelY + 24f, 480f, 24f), metrics, _smallStyle);
 

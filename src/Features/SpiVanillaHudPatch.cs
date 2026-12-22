@@ -170,6 +170,23 @@ namespace TacticalMapMFD.Features
                 td.enabled = !aircraft.gearDeployed;
             }
         }
+
+        internal static void ResetTargetDesignator()
+        {
+            var hud = SceneSingleton<CombatHUD>.i;
+            if (hud != null && hud.targetDesignator != null)
+            {
+                hud.targetDesignator.transform.localPosition = Vector3.zero;
+                if (hud.aircraft == null || hud.aircraft.weaponManager == null || hud.aircraft.weaponManager.GetTargetList().Count == 0)
+                    hud.targetDesignator.enabled = false;
+            }
+
+            var phys = SceneSingleton<PhysicalHMDCenter>.i;
+            if (phys != null && phys.TargetDesignator != null)
+            {
+                phys.TargetDesignator.transform.localPosition = Vector3.zero;
+            }
+        }
     }
 
     [HarmonyPatch(typeof(HUDBombingState), nameof(HUDBombingState.UpdateWeaponDisplay))]

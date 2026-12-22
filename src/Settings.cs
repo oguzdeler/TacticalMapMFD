@@ -73,6 +73,9 @@ namespace TacticalMapMFD
         public readonly ConfigEntry<HudDistanceUnit> DistanceUnit;
         public readonly ConfigEntry<HudSpeedUnit> SpeedUnit;
 
+        // 10. MFD Panel Order
+        public readonly ConfigEntry<string> PanelOrder;
+
         public Settings(ConfigFile cfg)
         {
             const string terrain = "1. Terrain Visualization";
@@ -173,6 +176,10 @@ namespace TacticalMapMFD
             SpeedUnit = cfg.Bind(units, "Speed Unit", HudSpeedUnit.Kph,
                 "Unit used for speed readouts (Kph, Knots, Mph, or MetersPerSecond).");
 
+            const string layout = "10. MFD Panel Order";
+            PanelOrder = cfg.Bind(layout, "Core Panel Order", "WPN,TGP,GPS,NAV",
+                "Comma-separated order for Tactical Map MFD's own panels (WPN, TGP, GPS, NAV). Panels fill alternating Left -> Right -> Left -> Right after vanilla buttons. Compatibility/API panels always load last.");
+
             HudUnitPatch.SyncFromSettings(this);
 
             // Live updates for Configuration Manager (F1)
@@ -187,6 +194,7 @@ namespace TacticalMapMFD
             AltitudeUnit.SettingChanged += (_, __) => { HudUnitPatch.AltitudeUnit = AltitudeUnit.Value; MfdMapShell.RequestImmediateRefresh(); };
             DistanceUnit.SettingChanged += (_, __) => { HudUnitPatch.DistanceUnit = DistanceUnit.Value; MfdMapShell.RequestImmediateRefresh(); };
             SpeedUnit.SettingChanged += (_, __) => { HudUnitPatch.SpeedUnit = SpeedUnit.Value; MfdMapShell.RequestImmediateRefresh(); };
+            PanelOrder.SettingChanged += (_, __) => MfdMapShell.RequestPanelReinstall();
         }
     }
 }

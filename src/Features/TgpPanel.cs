@@ -50,6 +50,7 @@ namespace TacticalMapMFD.Features
         private static readonly float[] ZoomLevels = { 1f, 2f, 4f, 8f, 16f };
         private static readonly float[] ZoomFovs = { 45f, 22.5f, 11.2f, 5.6f, 2.8f };
         private static readonly FieldInfo LaserRangeField = AccessTools.Field(typeof(LaserDesignator), "range");
+        private static readonly MethodInfo TargetCamSwitchIrMethod = AccessTools.Method(typeof(TargetCam), "SwitchIRState", new[] { typeof(bool) });
 
         private static bool _active;
         private static TgpTrackMode _trackMode = TgpTrackMode.Area;
@@ -136,18 +137,38 @@ namespace TacticalMapMFD.Features
                 _lockedPoint = pos;
                 _hasPointLock = true;
                 _trackMode = TgpTrackMode.Point;
-
-                if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null && ac.weaponManager != null)
-                    ac.weaponManager.ClearTargetList();
             }
 
+            // Place or move the exclusive per-player TGP marker unit (sole target in WeaponManager)
+            SpiMarkerUnit.SetOrMoveTgpMarker(pos, _designatedSpiLabel);
             RefreshButtons();
         }
 
         public static void ClearDesignatedSpi()
         {
             _hasDesignatedSpi = false;
+            SpiMarkerUnit.ClearTgpMarker();
+            SpiVanillaHudPatch.ResetTargetDesignator();
             RefreshButtons();
+        }
+
+        public static void ResetOnRespawn()
+        {
+            _hasDesignatedSpi = false;
+            _hasPointLock = false;
+            _trackedUnit = null;
+            _laserOn = false;
+            _rmbDragging = false;
+            SpiVanillaHudPatch.ResetTargetDesignator();
+            RefreshButtons();
+        }
+
+        public static void OnMapClosed()
+        {
+            _rmbDragging = false;
+            if (_tgpCam != null) _tgpCam.enabled = false;
+            if (_tgpVolume != null) _tgpVolume.enabled = false;
+            UpdateInputShield();
         }
 
         public static bool TryGetLockedPosition(out GlobalPosition pos)
@@ -268,6 +289,7 @@ namespace TacticalMapMFD.Features
             {
                 _sensorMode = _sensorMode == TgpSensorMode.EO ? TgpSensorMode.IR : TgpSensorMode.EO;
                 ApplySensorVolumeState();
+                SyncPlaneCameraIrMode(_sensorMode == TgpSensorMode.IR);
                 RefreshButtons();
             });
             AddBtn(panel, "laser", "LSR: OFF", "clear_targets", pad + halfW + 6f, y, halfW, 26f, () =>
@@ -690,11 +712,24 @@ namespace TacticalMapMFD.Features
             }
         }
 
+        private static void SyncPlaneCameraIrMode(bool ir)
+        {
+            try
+            {
+                var tCam = UnityEngine.Object.FindFirstObjectByType<TargetCam>(FindObjectsInactive.Include);
+                if (tCam != null && TargetCamSwitchIrMethod != null)
+                    TargetCamSwitchIrMethod.Invoke(tCam, new object[] { ir });
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogWarning($"[TGP] Could not sync plane TargetCam IR state: {ex.Message}");
+            }
+        }
+
         private static void OnBeginCamRender(ScriptableRenderContext ctx, Camera cam)
         {
             if (cam == _tgpCam)
             {
-                RenderSettings.fog = _sensorMode != TgpSensorMode.IR;
                 if (_tgpVolume != null)
                 {
                     _savedVolumeState = _tgpVolume.enabled;
@@ -708,7 +743,6 @@ namespace TacticalMapMFD.Features
         {
             if (cam == _tgpCam)
             {
-                RenderSettings.fog = true;
                 if (_tgpVolume != null)
                     _tgpVolume.enabled = _savedVolumeState;
             }
@@ -736,6 +770,26 @@ namespace TacticalMapMFD.Features
         public static void LateUpdate()
         {
             UpdateInputShield();
+            SpiMarkerUnit.CheckAircraftChanged();
+
+            if (_hasDesignatedSpi)
+            {
+                if (_trackedUnit != null && !_trackedUnit.disabled)
+                    _designatedSpi = _trackedUnit.GlobalPosition();
+                else if (_trackMode == TgpTrackMode.Point && _hasPointLock)
+                    _designatedSpi = _lockedPoint;
+                SpiMarkerUnit.UpdateTgpPosition(_designatedSpi);
+            }
+            else if (SpiMarkerUnit.HasActiveTgpMarker)
+            {
+                SpiMarkerUnit.ClearTgpMarker();
+            }
+
+            if (GpsPanel.IsRenaming)
+            {
+                _rmbDragging = false;
+                return;
+            }
 
             if (!IsActive)
             {
@@ -954,35 +1008,8 @@ namespace TacticalMapMFD.Features
 
         private static void DrawSpiHudMarker()
         {
-            if (!_hasDesignatedSpi || DynamicMap.mapMaximized || GameplayUI.GameIsPaused) return;
-            if (!MultiplayerGuard.CanUseTgpDesignation) return;
-            Camera cam = SceneSingleton<CameraStateManager>.i != null ? SceneSingleton<CameraStateManager>.i.mainCamera : Camera.main;
-            if (cam == null) return;
-            Vector3 world = _designatedSpi.ToLocalPosition();
-            Vector3 sp = cam.WorldToScreenPoint(world);
-            if (sp.z <= 0.1f) return;
-
-            EnsureGuiResources();
-            float sx = Mathf.Clamp(sp.x, 30f, Screen.width - 30f);
-            float sy = Mathf.Clamp(Screen.height - sp.y, 30f, Screen.height - 30f);
-            Color prev = GUI.color;
-            Color amber = new Color(1f, 0.84f, 0.22f, 0.96f);
-
-            GUI.color = amber;
-            Matrix4x4 m = GUI.matrix;
-            GUIUtility.RotateAroundPivot(45f, new Vector2(sx, sy));
-            GUI.DrawTexture(new Rect(sx - 6f, sy - 6f, 12f, 12f), _whiteTex);
-            GUI.matrix = m;
-
-            string distStr = "";
-            if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
-                distStr = $" {UnitConverter.DistanceReading(Vector3.Distance(ac.transform.position, world))}";
-
-            GUI.color = new Color(0f, 0f, 0f, 0.7f);
-            GUI.Label(new Rect(sx - 119f, sy + 11f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
-            GUI.color = amber;
-            GUI.Label(new Rect(sx - 120f, sy + 10f, 240f, 24f), $"{_designatedSpiLabel}{distStr}", _bigStyle);
-            GUI.color = prev;
+            // Target diamond, distance, and guidance are now rendered natively by the game
+            // via the local invisible friendly SpiMarkerUnit selected in WeaponManager.targetList.
         }
 
         private static void DrawStripLabel(float x, float y, string text, GUIStyle style, Color textColor, bool rightAlign = false)

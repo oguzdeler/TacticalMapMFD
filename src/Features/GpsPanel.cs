@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using BepInEx;
+using HarmonyLib;
+using Rewired;
 using TacticalMapMFD.Api;
 using TacticalMapMFD.Core;
 using TacticalMapMFD.UI;
@@ -33,7 +35,7 @@ namespace TacticalMapMFD.Features
     internal static class GpsPanel
     {
         private const int MaxVisibleRows = 7;
-        private const int MaxNameLength = 14;
+        private const int MaxNameLength = 24;
 
         private static readonly List<GpsWaypointData> _waypoints = new List<GpsWaypointData>();
         private static readonly Vector3[] _mapCorners = new Vector3[4];
@@ -43,8 +45,32 @@ namespace TacticalMapMFD.Features
         private static MFDScreen _screen;
         private static RectTransform _listContainer;
         private static TextMeshProUGUI _statusLabel;
+        private static TMP_InputField _activeRenameInput;
+        private static bool _keyboardLocked;
         private static float _innerWidth = 316f;
         private static bool _mapPickActive;
+
+        public static bool IsRenaming => _activeRenameInput != null && _activeRenameInput.isFocused;
+
+        private static void SetKeyboardLock(bool locked)
+        {
+            if (_keyboardLocked == locked) return;
+            _keyboardLocked = locked;
+            try
+            {
+                var player = ReInput.players?.GetPlayer(0);
+                if (player != null)
+                {
+                    foreach (ControllerMap m in player.controllers.maps.GetAllMaps(ControllerType.Keyboard))
+                        m.enabled = !locked;
+                }
+                GameplayUI.AllowPauseKeybind = !locked;
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log?.LogWarning($"[GPS] Failed to toggle keyboard lock ({locked}): {ex.Message}");
+            }
+        }
         private static Image _mapPickFrame;
         private static TextMeshProUGUI _mapPickLabel;
         private static MfdControlStyleSpec _mapPickStyle;
@@ -135,6 +161,17 @@ namespace TacticalMapMFD.Features
             ReseedSequence();
         }
 
+        public static void SyncAllMarkers()
+        {
+            EnsureLoaded();
+            if (!MultiplayerGuard.CanUseGpsTargeting) return;
+            foreach (var wp in _waypoints)
+            {
+                if (wp == null || string.IsNullOrWhiteSpace(wp.Name)) continue;
+                SpiMarkerUnit.EnsureGpsMarker(wp.Name, GetWaypointPosition(wp));
+            }
+        }
+
         private static void ReseedSequence()
         {
             int max = _waypoints.Count;
@@ -167,11 +204,71 @@ namespace TacticalMapMFD.Features
             }
         }
 
+        private static string GetPlayerTag()
+        {
+            string raw = null;
+            if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
+            {
+                if (ac.Player != null)
+                {
+                    var pName = ac.Player.GetPlayerName();
+                    if (pName != null && !string.IsNullOrWhiteSpace(pName.RawSteamName))
+                        raw = pName.RawSteamName;
+                }
+                if (string.IsNullOrWhiteSpace(raw) && !string.IsNullOrWhiteSpace(ac.unitName))
+                    raw = ac.unitName;
+            }
+            if (string.IsNullOrWhiteSpace(raw)) return "PLT";
+
+            var sb = new System.Text.StringBuilder(6);
+            foreach (char c in raw.ToUpperInvariant())
+            {
+                if (char.IsLetterOrDigit(c))
+                {
+                    sb.Append(c);
+                    if (sb.Length >= 6) break;
+                }
+            }
+            return sb.Length > 0 ? sb.ToString() : "PLT";
+        }
+
+        private static bool IsNameTaken(string candidate, int excludeIndex = -1)
+        {
+            for (int i = 0; i < _waypoints.Count; i++)
+            {
+                if (i == excludeIndex) continue;
+                var wp = _waypoints[i];
+                if (wp != null && string.Equals(wp.Name, candidate, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        private static string EnsureUniqueName(string candidate, int excludeIndex = -1)
+        {
+            string clean = string.IsNullOrWhiteSpace(candidate) ? $"{GetPlayerTag()}-PT" : candidate.Trim().ToUpperInvariant();
+            if (clean.Length > MaxNameLength) clean = clean.Substring(0, MaxNameLength);
+            if (!IsNameTaken(clean, excludeIndex)) return clean;
+
+            int suffix = 2;
+            while (suffix < 1000)
+            {
+                string tail = $"-{suffix}";
+                int maxBase = Mathf.Max(1, MaxNameLength - tail.Length);
+                string basePart = clean.Length > maxBase ? clean.Substring(0, maxBase) : clean;
+                string attempt = basePart + tail;
+                if (!IsNameTaken(attempt, excludeIndex)) return attempt;
+                suffix++;
+            }
+            return clean;
+        }
+
         public static string AddNumberedTarget(GlobalPosition pos, string prefix)
         {
             EnsureLoaded();
             string cleanPrefix = string.IsNullOrWhiteSpace(prefix) ? "PT" : prefix.Trim().ToUpperInvariant().Replace(' ', '-');
-            string numbered = $"{cleanPrefix}-{_nextSequence:00}";
+            string playerTag = GetPlayerTag();
+            string numbered = $"{playerTag}-{cleanPrefix}-{_nextSequence:00}";
             _nextSequence++;
             return AddTarget(pos, numbered, autoNumberGeneric: false);
         }
@@ -185,17 +282,18 @@ namespace TacticalMapMFD.Features
                 pos = ResolveAltitude(pos);
 
             Vector3 v = pos.AsVector3();
-            string raw = string.IsNullOrWhiteSpace(label) ? $"PT-{_nextSequence++:00}" : label.Trim().ToUpperInvariant();
+            string raw = string.IsNullOrWhiteSpace(label) ? $"{GetPlayerTag()}-PT-{_nextSequence++:00}" : label.Trim().ToUpperInvariant();
 
             if (autoNumberGeneric && (raw == "TGP PT" || raw == "TGP-PT" || raw == "PT" || raw == "WP"))
             {
-                raw = $"{raw.Replace(' ', '-')}-{_nextSequence:00}";
+                raw = $"{GetPlayerTag()}-{raw.Replace(' ', '-')}-{_nextSequence:00}";
                 _nextSequence++;
             }
 
-            if (raw.Length > MaxNameLength) raw = raw.Substring(0, MaxNameLength);
+            raw = EnsureUniqueName(raw);
 
             _waypoints.Add(new GpsWaypointData { Name = raw, X = v.x, Y = v.y, Z = v.z });
+            SpiMarkerUnit.EnsureGpsMarker(raw, pos);
             SaveStore();
             RebuildList();
             return raw;
@@ -204,6 +302,7 @@ namespace TacticalMapMFD.Features
         public static void ClearAll()
         {
             EnsureLoaded();
+            SpiMarkerUnit.ClearAllGpsMarkers();
             _waypoints.Clear();
             _pageOffset = 0;
             _nextSequence = 1;
@@ -322,6 +421,11 @@ namespace TacticalMapMFD.Features
         private static void RebuildList()
         {
             if (_listContainer == null) return;
+            if (_activeRenameInput != null)
+            {
+                _activeRenameInput = null;
+                SetKeyboardLock(false);
+            }
             for (int i = _listContainer.childCount - 1; i >= 0; i--)
                 UnityEngine.Object.Destroy(_listContainer.GetChild(i).gameObject);
 
@@ -362,11 +466,92 @@ namespace TacticalMapMFD.Features
                 fImg.color = MfdTheme.SectionBorder;
                 fImg.raycastTarget = false;
 
-                string label = $"{idx + 1:00} {wp.Name} ({wp.X / 1000f:F1},{wp.Z / 1000f:F1})";
-                var txt = MfdUi.NativeLabel(rowRt, $"RowTxt_{idx}", label, 9.5f, FontStyles.Normal, TextAlignmentOptions.Left, MfdTheme.Ink);
-                PlaceTop(txt.rectTransform, 6f, 0f, w - 122f, rowH);
+                // Index prefix (e.g. "01 ")
+                var idxTxt = MfdUi.NativeLabel(rowRt, $"RowIdx_{idx}", $"{idx + 1:00}", 9.5f, FontStyles.Bold, TextAlignmentOptions.Left, MfdTheme.InkDim);
+                PlaceTop(idxTxt.rectTransform, 5f, 0f, 18f, rowH);
 
-                // TGT (designate GPS coordinate as SPI target — always overrides any prior target/unit)
+                // Inline editable unique target name
+                var inputGo = new GameObject($"RowNameInput_{idx}", typeof(RectTransform), typeof(Image), typeof(TMP_InputField));
+                inputGo.layer = rowGo.layer;
+                inputGo.transform.SetParent(rowRt, false);
+                var inputRt = (RectTransform)inputGo.transform;
+                PlaceTop(inputRt, 23f, -2f, w - 140f, rowH - 4f);
+                var inputBg = inputGo.GetComponent<Image>();
+                inputBg.color = new Color(0.02f, 0.04f, 0.03f, 0.45f);
+
+                var textArea = new GameObject("TextArea", typeof(RectTransform), typeof(RectMask2D));
+                textArea.layer = rowGo.layer;
+                textArea.transform.SetParent(inputRt, false);
+                var taRt = (RectTransform)textArea.transform;
+                taRt.anchorMin = Vector2.zero;
+                taRt.anchorMax = Vector2.one;
+                taRt.offsetMin = new Vector2(3f, 0f);
+                taRt.offsetMax = new Vector2(-3f, 0f);
+
+                var textComp = MfdUi.NativeLabel(taRt, "Text", wp.Name, 9.5f, FontStyles.Normal, TextAlignmentOptions.Left, MfdTheme.Ink);
+                var textRt = textComp.rectTransform;
+                textRt.anchorMin = Vector2.zero;
+                textRt.anchorMax = Vector2.one;
+                textRt.offsetMin = Vector2.zero;
+                textRt.offsetMax = Vector2.zero;
+
+                var input = inputGo.GetComponent<TMP_InputField>();
+                input.textViewport = taRt;
+                input.textComponent = textComp;
+                input.characterLimit = MaxNameLength;
+                input.lineType = TMP_InputField.LineType.SingleLine;
+                input.text = wp.Name;
+                bool submitted = false;
+                input.onSelect.AddListener(_ =>
+                {
+                    submitted = false;
+                    _activeRenameInput = input;
+                    SetKeyboardLock(true);
+                });
+                input.onSubmit.AddListener(newVal =>
+                {
+                    submitted = true;
+                    if (_activeRenameInput == input)
+                    {
+                        _activeRenameInput = null;
+                        SetKeyboardLock(false);
+                    }
+                    if (idx < 0 || idx >= _waypoints.Count) return;
+                    string trimmed = (newVal ?? "").Trim().ToUpperInvariant();
+                    if (string.IsNullOrEmpty(trimmed))
+                    {
+                        input.text = wp.Name;
+                        return;
+                    }
+                    if (string.Equals(trimmed, wp.Name, StringComparison.Ordinal))
+                        return;
+                    if (IsNameTaken(trimmed, excludeIndex: idx))
+                    {
+                        input.text = wp.Name;
+                        if (_statusLabel != null) _statusLabel.text = $"DUPLICATE NAME: {trimmed}";
+                        return;
+                    }
+                    string oldName = wp.Name;
+                    wp.Name = trimmed;
+                    SpiMarkerUnit.RenameGpsMarker(oldName, trimmed);
+                    SaveStore();
+                    if (_statusLabel != null) _statusLabel.text = $"RENAMED TO {trimmed}";
+                });
+                input.onEndEdit.AddListener(_ =>
+                {
+                    if (_activeRenameInput == input)
+                    {
+                        _activeRenameInput = null;
+                        SetKeyboardLock(false);
+                    }
+                    // Only Enter (onSubmit) commits; Esc or clicking away cancels and reverts
+                    if (!submitted)
+                        input.text = wp.Name;
+                    submitted = false;
+                });
+                MfdTooltip.Attach(inputGo, "Click to rename target (Enter saves, Esc cancels; must be unique).");
+
+                // TGT (adds GPS target to WeaponManager targetList without clearing other targets; blocked if TGP holds exclusive lock)
                 AddBtn(_listContainer, $"tgt_{idx}", "TGT", "laser", w - 114f, y, 38f, rowH, () =>
                 {
                     if (!MultiplayerGuard.CanUseGpsTargeting)
@@ -375,11 +560,10 @@ namespace TacticalMapMFD.Features
                         return;
                     }
                     GlobalPosition gp = GetWaypointPosition(wp);
-                    TgpPanel.SetDesignatedSpi(gp, wp.Name, clearUnitTarget: true);
-                    if (TgpPanel.IsActive)
-                        TgpPanel.SlewToGlobalPosition(gp);
-                    else
-                        SceneSingleton<DynamicMap>.i?.SetMapTarget(gp);
+                    if (SpiMarkerUnit.SelectGpsMarker(wp.Name, gp))
+                    {
+                        if (_statusLabel != null) _statusLabel.text = $"ADDED TGT: {wp.Name}";
+                    }
                 });
 
                 // GOTO / SLEW
@@ -392,12 +576,14 @@ namespace TacticalMapMFD.Features
                         SceneSingleton<DynamicMap>.i?.SetMapTarget(gp);
                 });
 
-                // DEL
+                // DEL (removes only this waypoint's own marker — never retargets munitions on other GPS targets)
                 AddBtn(_listContainer, $"del_{idx}", "X", "clear_targets", w - 34f, y, 34f, rowH, () =>
                 {
                     if (idx >= 0 && idx < _waypoints.Count)
                     {
+                        string removedName = _waypoints[idx].Name;
                         _waypoints.RemoveAt(idx);
+                        SpiMarkerUnit.RemoveGpsMarker(removedName);
                         if (_pageOffset >= _waypoints.Count && _pageOffset > 0)
                             _pageOffset = Mathf.Max(0, _pageOffset - MaxVisibleRows);
                         SaveStore();
@@ -535,6 +721,11 @@ namespace TacticalMapMFD.Features
 
         public static void Cleanup()
         {
+            if (_activeRenameInput != null || _keyboardLocked)
+            {
+                _activeRenameInput = null;
+                SetKeyboardLock(false);
+            }
             if (_whiteTex != null)
             {
                 UnityEngine.Object.Destroy(_whiteTex);
@@ -574,6 +765,16 @@ namespace TacticalMapMFD.Features
             rt.pivot = new Vector2(0f, 1f);
             rt.anchoredPosition = new Vector2(x, y);
             rt.sizeDelta = new Vector2(w, h);
+        }
+    }
+
+    /// <summary>Prevent chat (T) from opening while typing a GPS target name.</summary>
+    [HarmonyPatch(typeof(ChatBox), nameof(ChatBox.Open))]
+    internal static class PatchChatBoxBlockDuringGpsRename
+    {
+        private static bool Prefix()
+        {
+            return !GpsPanel.IsRenaming;
         }
     }
 }

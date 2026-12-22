@@ -50,6 +50,7 @@ namespace TacticalMapMFD.UI
         private static bool _hudInjected;
         private static bool _eventsSubscribed;
         private static float _nextRefreshTime;
+        private static bool _nextSlotIsLeft = true;
 
         private static readonly Dictionary<string, ClonedMfdEntry> _entries = new Dictionary<string, ClonedMfdEntry>();
         private static readonly HashSet<Button> _hookedButtons = new HashSet<Button>();
@@ -180,6 +181,7 @@ namespace TacticalMapMFD.UI
                     {
                         Plugin.Cfg.AltitudeUnit.Value = altU;
                         HudUnitPatch.AltitudeUnit = altU;
+                        Plugin.Instance?.Config?.Save();
                         RefreshInjectedStates();
                     }
                     break;
@@ -189,6 +191,7 @@ namespace TacticalMapMFD.UI
                     {
                         Plugin.Cfg.DistanceUnit.Value = distU;
                         HudUnitPatch.DistanceUnit = distU;
+                        Plugin.Instance?.Config?.Save();
                         RefreshInjectedStates();
                     }
                     break;
@@ -198,6 +201,7 @@ namespace TacticalMapMFD.UI
                     {
                         Plugin.Cfg.SpeedUnit.Value = spdU;
                         HudUnitPatch.SpeedUnit = spdU;
+                        Plugin.Instance?.Config?.Save();
                         RefreshInjectedStates();
                     }
                     break;
@@ -206,6 +210,37 @@ namespace TacticalMapMFD.UI
 
         private static void OnApiChanged() => _needsInstall = true;
         internal static void RequestImmediateRefresh() => _nextRefreshTime = 0f;
+
+        internal static void RequestPanelReinstall()
+        {
+            CleanupEntries();
+            _needsInstall = true;
+            _nextRefreshTime = 0f;
+        }
+
+        private static readonly string[] DefaultCorePanelOrder = { "WPN", "TGP", "GPS", "NAV" };
+
+        private static List<string> ParseCorePanelOrder()
+        {
+            var result = new List<string>(DefaultCorePanelOrder.Length);
+            string raw = Plugin.Cfg?.PanelOrder?.Value;
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var parts = raw.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var p in parts)
+                {
+                    string key = p.Trim().ToUpperInvariant();
+                    if (Array.IndexOf(DefaultCorePanelOrder, key) >= 0 && !result.Contains(key))
+                        result.Add(key);
+                }
+            }
+            foreach (var fallback in DefaultCorePanelOrder)
+            {
+                if (!result.Contains(fallback))
+                    result.Add(fallback);
+            }
+            return result;
+        }
 
         internal static bool RenderJsonIntoContainer(RectTransform container, string json)
         {
@@ -262,13 +297,30 @@ namespace TacticalMapMFD.UI
             if (_mfd != null && _needsInstall && MfdTheme.HasCapturedTargetSelector)
             {
                 _needsInstall = false;
+                // 1. TacticalMapMFD's own panels in user-configured F1 order (after vanilla, before compatibility panels)
+                foreach (string panelKey in ParseCorePanelOrder())
+                {
+                    switch (panelKey)
+                    {
+                        case "WPN":
+                            InstallWpnPanel(_mfd);
+                            break;
+                        case "TGP":
+                            InstallClonedPalaPanel(_mfd, "tgp", "TGP", "TacticalMapMFD_TgpScreen", TgpPanel.Build, "[TGP]");
+                            break;
+                        case "GPS":
+                            InstallClonedPalaPanel(_mfd, "gps", "GPS", "TacticalMapMFD_GpsScreen", GpsPanel.Build, "[GPS]");
+                            break;
+                        case "NAV":
+                            InstallClonedPalaPanel(_mfd, "nav", "NAV", "TacticalMapMFD_NavScreen", NavPanel.Build, "[NAV]");
+                            break;
+                    }
+                }
+
+                // 2. Compatibility & external API panels (always last)
+                InstallAutopilotCompatPanel(_mfd);
                 if (TemplateCompat.Enabled)
                     InstallTemplateCompatPanel(_mfd);
-                InstallAutopilotCompatPanel(_mfd);
-                InstallWpnPanel(_mfd);
-                InstallClonedPalaPanel(_mfd, "tgp", "TGP", "TacticalMapMFD_TgpScreen", TgpPanel.Build, "[TGP]");
-                InstallClonedPalaPanel(_mfd, "gps", "GPS", "TacticalMapMFD_GpsScreen", GpsPanel.Build, "[GPS]");
-                InstallClonedPalaPanel(_mfd, "nav", "NAV", "TacticalMapMFD_NavScreen", NavPanel.Build, "[NAV]");
                 InstallExternalPages(_mfd);
             }
 
@@ -620,13 +672,7 @@ namespace TacticalMapMFD.UI
             }
             if (palaScreen == null) return;
 
-            bool isLeft = palaOnLeft;
-            int slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            if (slot < 0)
-            {
-                isLeft = !palaOnLeft;
-                slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            }
+            int slot = FindNextAlternatingFreeSlot(leftBtns, leftScreens, rightBtns, rightScreens, out bool isLeft);
             if (slot < 0)
             {
                 Plugin.Log?.LogWarning($"{logTag} No free VirtualMFD bezel slot available for '{tabLabel}' panel.");
@@ -738,13 +784,7 @@ namespace TacticalMapMFD.UI
             {
                 if (_entries.ContainsKey(page.Id)) continue;
 
-                bool isLeft = false;
-                int slot = FindFreeSlot(rightBtns, rightScreens);
-                if (slot < 0)
-                {
-                    isLeft = true;
-                    slot = FindFreeSlot(leftBtns, leftScreens);
-                }
+                int slot = FindNextAlternatingFreeSlot(leftBtns, leftScreens, rightBtns, rightScreens, out bool isLeft);
                 if (slot < 0) continue;
 
                 var btns = isLeft ? leftBtns : rightBtns;
@@ -832,6 +872,33 @@ namespace TacticalMapMFD.UI
             return child ?? (btn.targetGraphic as Image);
         }
 
+        private static int FindNextAlternatingFreeSlot(
+            List<Button> leftBtns, List<MFDScreen> leftScreens,
+            List<Button> rightBtns, List<MFDScreen> rightScreens,
+            out bool isLeft)
+        {
+            bool preferLeft = _nextSlotIsLeft;
+            int slot = FindFreeSlot(preferLeft ? leftBtns : rightBtns, preferLeft ? leftScreens : rightScreens);
+            if (slot >= 0)
+            {
+                isLeft = preferLeft;
+                _nextSlotIsLeft = !preferLeft;
+                return slot;
+            }
+
+            bool fallbackLeft = !preferLeft;
+            slot = FindFreeSlot(fallbackLeft ? leftBtns : rightBtns, fallbackLeft ? leftScreens : rightScreens);
+            if (slot >= 0)
+            {
+                isLeft = fallbackLeft;
+                _nextSlotIsLeft = !fallbackLeft;
+                return slot;
+            }
+
+            isLeft = preferLeft;
+            return -1;
+        }
+
         private static int FindFreeSlot(List<Button> buttons, List<MFDScreen> screens)
         {
             if (buttons == null || screens == null) return -1;
@@ -896,6 +963,7 @@ namespace TacticalMapMFD.UI
             _tgtInjected = false;
             _mapInjected = false;
             _hudInjected = false;
+            _nextSlotIsLeft = true;
         }
 
         public static void Cleanup()

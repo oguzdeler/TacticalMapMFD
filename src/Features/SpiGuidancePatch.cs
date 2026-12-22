@@ -48,6 +48,13 @@ namespace TacticalMapMFD.Features
 
             if (isLaser)
             {
+                // Selected targets always have priority (buddy-lasing workflow):
+                // If this missile already has a targetUnit assigned that is NOT the active TGP marker,
+                // never hijack it onto the TGP laser.
+                var laserTargetUnit = TargetUnitField?.GetValue(seeker) as Unit;
+                if (laserTargetUnit != null && !laserTargetUnit.disabled && laserTargetUnit != SpiMarkerUnit.ActiveTgpUnit)
+                    return;
+
                 // Disable lasing in multiplayer; only guide when laser is actively ON and in aircraft pod range.
                 if (!MultiplayerGuard.CanUseLaser || !TgpPanel.IsLaserActive || !TgpPanel.IsLaserInRange || !TgpPanel.HasDesignatedSpi)
                     return;

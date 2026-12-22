@@ -66,5 +66,18 @@ namespace TacticalMapMFD.Core
                     TgpPanel.ClearDesignatedSpi();
             }
         }
+
+        // Reset HUD targetDesignator diamond & TGP fog state whenever the tactical map closes.
+        [HarmonyPatch(typeof(DynamicMap), nameof(DynamicMap.Minimize))]
+        internal static class PatchDynamicMapMinimizeResetDiamond
+        {
+            private static void Postfix()
+            {
+                RenderSettings.fog = true;
+                TgpPanel.OnMapClosed();
+                if (!TgpPanel.HasDesignatedSpi)
+                    SpiVanillaHudPatch.ResetTargetDesignator();
+            }
+        }
     }
 }

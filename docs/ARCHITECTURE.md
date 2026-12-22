@@ -2,7 +2,7 @@
 
 # TacticalMapMFD — Architecture
 
-Indexed architecture map for `oguzdeler/TacticalMapMFD` (BepInEx 5 plugin for Nuclear Option, Unity 6 Mono, `net48`, plugin version `1.1.0`, API version `2`).
+Indexed architecture map for `oguzdeler/TacticalMapMFD` (BepInEx 5 plugin for Nuclear Option, Unity 6 Mono, `net48`, plugin version `1.2.0`, API version `2`).
 
 ## Index — read a slice, not the file
 

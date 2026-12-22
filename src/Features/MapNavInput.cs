@@ -119,7 +119,7 @@ namespace TacticalMapMFD.Features
 
         public static void Update()
         {
-            if (Plugin.Cfg == null || !Plugin.Cfg.EnableMapKeyboardHotasNav.Value || !DynamicMap.mapMaximized || GameplayUI.GameIsPaused || TgpPanel.IsActive)
+            if (Plugin.Cfg == null || !Plugin.Cfg.EnableMapKeyboardHotasNav.Value || !DynamicMap.mapMaximized || GameplayUI.GameIsPaused || TgpPanel.IsActive || GpsPanel.IsRenaming)
             {
                 CancelBox();
                 _wasInputHeld = false;

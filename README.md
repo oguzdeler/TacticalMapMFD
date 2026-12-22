@@ -4,7 +4,23 @@ A BepInEx 5 plugin for **Nuclear Option** (Unity 6 Mono) that enhances the nativ
 
 All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark panel backdrops, muted bevel borders, dark translucent button fills, antialiased hollow state frames, and 1-second hover tooltips on all modded controls.
 
-![In-flight tactical view with MAP OPTIONS on the left and NOAutopilot AP panel on the right](docs/images/tactical-view-inflight.png)
+> **New to the mod?** Start with the **[How to Use Guide](HOW_TO_USE.md)** for step-by-step instructions on every panel, hotkey, marker icon, and multiplayer rule.
+
+![Tactical Map MFD overview showing alternating left and right mod panels](docs/images/mfd-overview-panels.png)
+
+## What's New in v1.2.0
+
+- **Separate Invisible Friendly Marker Units (`SpiMarkerUnit`):** GPS and TGP targets now use independent local-only invisible friendly `Unit`s (zero Mirage network traffic) so Nuclear Option's native HUD, `LaserDesignator`, `WeaponManager`, and `DynamicMap` handle CCRP/CCIP, laser, missile, and rocket guidance natively.
+- **Distinct Unselected HUD & Map Icons:** GPS targets display an **amber hollow diamond with inner dot**; TGP targets display a **cyan reticle square with crosshair ticks** — visible on both the tactical map and 3D HUD even when not selected.
+- **Buddy-Lasing & Selected-Target Priority:** Even when TGP is active and lasing, your own laser-guided and optical munitions strictly prioritize whatever target(s) are selected in `WeaponManager.targetList` (GPS or native units) — `SpiGuidancePatch` never hijacks a missile with an assigned non-TGP `targetUnit`. Turning off **`DSG`** immediately removes the TGP marker from the map and HUD.
+- **TGP resets on respawn; GPS stays:** Saved GPS targets persist across respawns and restarts, each with its own isolated marker unit so deleting one never retargets in-flight munitions on another.
+- **Player-Named, Unique, Editable GPS Targets:** Default names include your player tag (`{TAG}-PT-01`, `{TAG}-TGP-PT-01`). Click any row name to rename inline (`Enter` commits with uniqueness check, `Esc` or blur cancels; Rewired keyboard maps, `M`, `T`, and `Esc` pause lock while editing).
+- **Lasing Fix:** Fixed `Unit.LineOfSight` rejecting invisible marker units by gating on `TgpPanel.IsLaserActive` and setting `visibleRange = 100f`, `visibility = 100f`, `maxRadius = 2.5f`, and `+1.5m` ground lift while keeping all renderers/colliders disabled.
+- **TGP IR / Color Sync & Native Fog:** Toggling `MODE: IR` / `MODE: COLOR` now syncs the aircraft's native `TargetCam`, and the IR anti-fog override was removed so TGP IR matches the game's camera IR view.
+- **3D-HUD-Aligned ILS Overlay:** `NAV` landing guidance matches Nuclear Option's updated 3D HUD layout, follows the units selected in the `HUD` panel (persisted to config), and hides approach lines while on the ground (`radarAlt < 3m`).
+- **Ordered Alternating Bezel Slots + Configurable `F1` Panel Order:** Core panels always install first (after vanilla) alternating Left → Right → Left → Right in the order configured under `10. MFD Panel Order` (`WPN,TGP,GPS,NAV` by default). Compatibility and API panels always load last.
+- **Independent HUD Units (`ALT` / `DIST` / `SPEED`)** saved to config immediately, & **`LDG OVR` (`AUTO → ON → OFF`)** in `NAV`.
+- **BepInEx-safe Numeric Version:** `[BepInPlugin]` uses numeric `1.2.0` so BepInEx 5 always loads the plugin cleanly.
 
 ## Features
 
@@ -28,7 +44,9 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
   - **ALT:** `M` / `FT`
   - **DIST:** `KM` / `NM` / `MI`
   - **SPEED:** `KPH` / `KT` / `MPH` / `M/S`
-- Overrides `UnitConverter` (`AltitudeReading`, `DistanceReading`, `SpeedReading`, `SpeedReadingGround`) independently so you can mix units freely across the HUD, cockpit, map, and TGP, persisted in BepInEx config.
+- Overrides `UnitConverter` (`AltitudeReading`, `DistanceReading`, `SpeedReading`, `SpeedReadingGround`) independently so you can mix units freely across the HUD, cockpit, map, TGP, and `NAV` ILS overlay — saved immediately to BepInEx config.
+
+![HUD OPTIONS panel with independent ALT, DIST, and SPEED unit selectors](docs/images/hud-units-panel.png)
 
 ### `TGP` Panel — Native Targeting Pod & SPI Guidance
 - Renders a dedicated targeting camera matched to the exact `DynamicMap` square viewport across resolutions.
@@ -36,15 +54,26 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 - Smooth pixel-delta RMB drag slewing and HOTAS/arrow slewing with input shielding so map clicks and external autopilot RMB waypoints do not leak while TGP is active.
 - **`AREA` / `POINT` / `MTRK` tracking:** `POINT` raycasts ignore the player's own aircraft colliders so ground locks never drift with aircraft speed.
 - **`DESIGNATE` (SPI) & Laser:** Enforces the aircraft's actual `LaserDesignator` range and masking, allows designating arbitrary ground/GPS points for **Air-to-Ground** munitions only, and clears active SPI when cancelling all targets (`CombatHUD.DeselectAll`).
-- **Vanilla HUD Integration (`SpiVanillaHudPatch`):** Feeds designated SPI directly into Nuclear Option's vanilla `HUDBombingState` (CCRP), `HUDLaserGuidedState`, `HUDMissileState`, `PhysicalHUDMissileState` (cockpit 3D HUD for glide bombs and A2G missiles with `CalcRange` fallback), and `HUDBoresightState` (rockets with ballistic lead and radial circle-of-arc ring) with zero fake networked `Unit`s.
+- **Vanilla HUD Integration (`SpiVanillaHudPatch` & `SpiMarkerUnit`):** Distinct cyan reticle icon on both the tactical map and 3D HUD even when unselected. Selected targets always keep priority (buddy-lasing workflow).
+
+![TGP viewport in COLOR mode](docs/images/tgp-color-view.png)
+![TGP viewport in IR mode](docs/images/tgp-ir-view.png)
 
 ### `GPS` Panel — Saved Coordinates & Map Markers
-- Save current position, current target, TGP target (auto-numbered `TGP-PT-01`, `PT-01`, etc.), or pick directly on the map (`MAP PICK`) with terrain altitude resolution.
-- Displays numbered GPS markers on the tactical map and allows overriding the active designated SPI from any saved entry.
+- Save current position, current target, TGP target (auto-numbered `{PLAYER}-TGP-PT-01`, `{PLAYER}-PT-01`, etc.), or pick directly on the map (`MAP PICK`) with terrain altitude resolution.
+- Inline editable unique target names (`Enter` saves, `Esc`/blur cancels; keyboard shortcuts including `M` and `T` lock while typing).
+- Distinct amber diamond icons on both the tactical map and 3D HUD even when unselected; clicking **`TGT`** adds to your selected target list without clearing existing targets.
+
+![GPS TARGETS panel with saved waypoints](docs/images/gps-panel-list.png)
+![GPS amber diamonds and TGP cyan reticle on the tactical map](docs/images/map-gps-tgp-icons.png)
+![GPS amber diamonds and TGP cyan reticle on the 3D HUD](docs/images/hud-gps-tgp-icons.png)
 
 ### `NAV` Panel — Enhanced Landing Overlay (`AUTO` / `ON` / `OFF`)
 - Single **`LDG OVR`** button cycles **`AUTO` -> `ON` -> `OFF` -> `AUTO`**.
 - When set to **`ON`**, toggling landing gear switches it back to **`AUTO`**. When set to **`OFF`**, it stays off until changed by the user.
+- Aligned to the game's updated 3D HUD, follows your `HUD` panel units, and hides approach lines while on the ground.
+
+![NAV panel overview](docs/images/nav-panel-overview.png)
 
 ### `WPN` Panel — Weapon Presets, Order, Jettison & Fuel Dump
 - Lists loaded `WeaponStation` groups with live ammo and saved target counts.
@@ -78,9 +107,13 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 7. **TGP & GPS:** Mouse/HOTAS slew speeds, axis overrides, lock key/button
 8. **NAV Landing Overlay:** `Enable NAV HUD Overlay`, `Glide Slope Angle (deg)`, `Short Field Threshold (m)`
 9. **HUD Units:** `Altitude Unit`, `Distance Unit`, `Speed Unit`
+10. **MFD Panel Order:** `Core Panel Order` (comma-separated, default `WPN,TGP,GPS,NAV`; live-applied)
+
+![BepInEx F1 Configuration Manager panel order setting](docs/images/f1-panel-order.png)
 
 ## Documentation
 
+- **[How to Use Guide](HOW_TO_USE.md)** — Complete player guide for panels, hotkeys, icons, renaming, lasing, and troubleshooting.
 - [Architecture Overview](docs/ARCHITECTURE.md) — L0/L1 system diagram, node index, and verified `[HarmonyPatch]` inventory.
 - [AI Agent Guide](docs/CLAUDE.md) — Repository layout, build/deploy commands, and conventions.
 - [Compatibility & JSON Panel Guide](docs/COMPATIBILITY.md) — Third-party MFD integration guide.

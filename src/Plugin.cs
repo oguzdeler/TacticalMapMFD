@@ -19,7 +19,7 @@ namespace TacticalMapMFD
     {
         public const string PluginGuid = "com.nuclearoption.tacticalmapmfd";
         public const string PluginName = "Tactical Map MFD";
-        public const string PluginVersion = "1.1.0";
+        public const string PluginVersion = "1.2.0";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -80,6 +80,8 @@ namespace TacticalMapMFD
             {
                 NavPanel.DrawOverlay();
                 GpsPanel.DrawMapOverlay();
+                SpiMarkerUnit.DrawMapOverlay();
+                SpiMarkerUnit.DrawHudMarkers();
                 TgpPanel.DrawOverlay();
                 MapNavInput.DrawOverlay();
                 RegionSelector.DrawOverlay();
@@ -102,6 +104,7 @@ namespace TacticalMapMFD
                 RegionSelector.Cleanup();
                 MapNavInput.Cleanup();
                 TgpPanel.Cleanup();
+                SpiMarkerUnit.ClearAll();
                 GpsPanel.Cleanup();
                 NavPanel.Cleanup();
                 FactionFactoryPatch.Cleanup();
