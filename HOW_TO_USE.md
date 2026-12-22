@@ -103,11 +103,9 @@ Three compact rows at the bottom of `HUD OPTIONS` let you mix units independentl
 - **`JETTISON`**: Drops the selected station's stores (disabled in multiplayer).
 - **`DUMP FUEL`**: Fixed-wing fuel dump at `0.5%/s` with wingtip mist and `DUMPING FUEL` HUD indicator (disabled in multiplayer).
 
-## Multiplayer Fairness Locks
+## Multiplayer Fairness
 
-- **Disabled in all multiplayer (host & client):** Laser (`LSR`), `DUMP FUEL`, and `JETTISON`.
-- **Disabled for clients when the server does not have the mod:** TGP designation and GPS targeting.
-- **Air-to-Ground only:** Air-to-air munitions and guns cannot use TGP/GPS designation.
+Laser designation, fuel dump, and jettison are disabled in multiplayer (host & client); TGP designation and GPS targeting are disabled for clients when the host/server lacks the mod.
 
 ## Troubleshooting
 

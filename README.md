@@ -83,10 +83,8 @@ All custom UI matches Nuclear Option's native MFD aesthetic: smooth frosted dark
 
 ![WPN panel preview](docs/images/wpn-panel-preview.png)
 
-### Multiplayer Fairness Locks
-- **Disabled in multiplayer (host & client):** Laser designation (`LSR`), `DUMP FUEL`, and `JETTISON`.
-- **Disabled for clients when the server lacks the mod:** TGP designation and GPS targeting.
-- **Air-to-Ground only:** Air-to-air munitions and guns are barred from TGP/GPS designation and SPI guidance.
+### Multiplayer Fairness
+Laser designation, fuel dump, and jettison are disabled in multiplayer (host & client); TGP designation and GPS targeting are disabled for clients when the host/server lacks the mod.
 
 ## Compatibility
 
