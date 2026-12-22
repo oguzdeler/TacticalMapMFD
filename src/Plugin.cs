@@ -19,7 +19,7 @@ namespace TacticalMapMFD
     {
         public const string PluginGuid = "com.nuclearoption.tacticalmapmfd";
         public const string PluginName = "Tactical Map MFD";
-        public const string PluginVersion = "1.1.0";
+        public const string PluginVersion = "1.2.0";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
@@ -50,6 +50,7 @@ namespace TacticalMapMFD
             try
             {
                 MapInputRouter.Update();
+                MapNavInput.Update();
                 RegionSelector.Update();
             }
             catch (Exception ex)
@@ -64,6 +65,8 @@ namespace TacticalMapMFD
             {
                 MfdMapShell.LateUpdate();
                 WpnPanel.LateUpdate();
+                TgpPanel.LateUpdate();
+                NavPanel.LateUpdate();
             }
             catch (Exception ex)
             {
@@ -75,9 +78,16 @@ namespace TacticalMapMFD
         {
             try
             {
+                NavPanel.DrawOverlay();
+                GpsPanel.DrawMapOverlay();
+                SpiMarkerUnit.DrawMapOverlay();
+                SpiMarkerUnit.DrawHudMarkers();
+                TgpPanel.DrawOverlay();
+                MapNavInput.DrawOverlay();
                 RegionSelector.DrawOverlay();
                 WpnPanel.DrawHudOverlay();
                 TacticalMapApi.InvokeOverlayDraw();
+                MfdTooltip.DrawOverlay();
             }
             catch (Exception ex)
             {
@@ -92,6 +102,13 @@ namespace TacticalMapMFD
                 MfdMapShell.Cleanup();
                 TerrainPalette.RestoreOriginal();
                 RegionSelector.Cleanup();
+                MapNavInput.Cleanup();
+                TgpPanel.Cleanup();
+                SpiMarkerUnit.ClearAll();
+                GpsPanel.Cleanup();
+                NavPanel.Cleanup();
+                FactionFactoryPatch.Cleanup();
+                MfdTooltip.Cleanup();
                 _harmony?.UnpatchSelf();
             }
             catch (Exception ex)

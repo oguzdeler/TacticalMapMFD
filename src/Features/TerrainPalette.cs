@@ -7,12 +7,8 @@ namespace TacticalMapMFD.Features
 {
     /// <summary>
     /// Non-destructively transforms Nuclear Option's green-tinted tactical map image into a
-    /// restrained military cartographic palette. Processed once per map load or preset change
-    /// (zero per-frame cost).
-    ///
-    /// Note: DynamicMap.LoadMapImage applies ColorTheme.MapBackground (green) directly to
-    /// Image.color. We set Image.color to white while a custom preset is active and restore
-    /// both the original sprite and color when set to Vanilla or unloaded.
+    /// high-quality military cartographic palette at full native resolution (zero downscaling)
+    /// with mipmaps and trilinear filtering so zoomed views stay crisp.
     /// </summary>
     internal static class TerrainPalette
     {
@@ -53,7 +49,6 @@ namespace TacticalMapMFD.Features
                 Mathf.Approximately(_appliedBrightness, brightness) &&
                 Mathf.Approximately(_appliedContrast, contrast))
             {
-                // Ensure the game theme doesn't silently re-apply green tint over our graded sprite
                 if (desired != TerrainPreset.Vanilla && img.color != Color.white)
                     img.color = Color.white;
                 return;
@@ -146,26 +141,21 @@ namespace TacticalMapMFD.Features
                 return;
 
             Texture2D src = _originalSprite.texture;
-            int w = src.width;
-            int h = src.height;
+            int outW = src.width;
+            int outH = src.height;
 
-            const int maxDim = 2048;
-            int outW = w;
-            int outH = h;
-            if (w > maxDim || h > maxDim)
-            {
-                float scale = (float)maxDim / Mathf.Max(w, h);
-                outW = Mathf.Max(64, Mathf.RoundToInt(w * scale));
-                outH = Mathf.Max(64, Mathf.RoundToInt(h * scale));
-            }
-
-            // Copy via temporary RenderTexture so non-readable compressed textures work cleanly
+            // Preserve FULL native vanilla resolution (no 2048 downscale cap) with mipmaps + trilinear filtering
             RenderTexture rt = RenderTexture.GetTemporary(outW, outH, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             RenderTexture prev = RenderTexture.active;
             Graphics.Blit(src, rt);
             RenderTexture.active = rt;
 
-            Texture2D readable = new Texture2D(outW, outH, TextureFormat.RGBA32, false);
+            Texture2D readable = new Texture2D(outW, outH, TextureFormat.RGBA32, true)
+            {
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 8,
+                wrapMode = src.wrapMode
+            };
             readable.ReadPixels(new Rect(0, 0, outW, outH), 0, 0, false);
             RenderTexture.active = prev;
             RenderTexture.ReleaseTemporary(rt);
@@ -192,24 +182,21 @@ namespace TacticalMapMFD.Features
             }
 
             readable.SetPixels32(pixels);
-            readable.Apply(false, true);
+            readable.Apply(true, true);
 
             CleanupProcessed();
             _processedTex = readable;
             Rect spriteRect = new Rect(0, 0, outW, outH);
             Vector2 pivot = new Vector2(0.5f, 0.5f);
-            float ppu = _originalSprite.pixelsPerUnit * ((float)outW / Mathf.Max(1, w));
-            _processedSprite = Sprite.Create(_processedTex, spriteRect, pivot, ppu);
+            _processedSprite = Sprite.Create(_processedTex, spriteRect, pivot, _originalSprite.pixelsPerUnit);
             _targetImage.sprite = _processedSprite;
 
-            Plugin.Log?.LogInfo($"[Terrain] Applied preset '{preset}' ({outW}x{outH}), color tint cleared to white.");
+            Plugin.Log?.LogInfo($"[Terrain] Applied HQ preset '{preset}' ({outW}x{outH}, mipmaps+trilinear), color tint cleared to white.");
         }
 
         private static Color GradePixel(float r, float g, float b, TerrainPreset preset)
         {
             float lum = 0.299f * r + 0.587f * g + 0.114f * b;
-
-            // The game's raw map image uses luminance & subtle hue variation for land vs water/roads.
             bool isWater = (b > g * 1.02f && b > r * 1.12f) || lum < 0.09f;
             float greenExcess = g - Mathf.Max(r, b);
 
@@ -219,12 +206,11 @@ namespace TacticalMapMFD.Features
                 {
                     float t = Mathf.Clamp01(lum * 3.5f);
                     return Color.Lerp(
-                        new Color(0.10f, 0.18f, 0.26f), // deep slate-blue sea
-                        new Color(0.18f, 0.30f, 0.39f), // coastal shelf
+                        new Color(0.10f, 0.18f, 0.26f),
+                        new Color(0.18f, 0.30f, 0.39f),
                         t);
                 }
 
-                // Cartographic hypsometric tint: muted olive lowlands -> warm khaki-sand -> stone peaks
                 if (lum < 0.28f)
                 {
                     float t = Mathf.InverseLerp(0.08f, 0.28f, lum);
@@ -237,9 +223,9 @@ namespace TacticalMapMFD.Features
                 {
                     float t = Mathf.InverseLerp(0.28f, 0.55f, lum);
                     Color low = greenExcess > 0.04f
-                        ? new Color(0.31f, 0.36f, 0.25f) // muted sage-olive
-                        : new Color(0.38f, 0.36f, 0.29f); // dry tan plain
-                    Color mid = new Color(0.50f, 0.45f, 0.35f); // warm cartographic ochre
+                        ? new Color(0.31f, 0.36f, 0.25f)
+                        : new Color(0.38f, 0.36f, 0.29f);
+                    Color mid = new Color(0.50f, 0.45f, 0.35f);
                     return Color.Lerp(low, mid, t);
                 }
                 else
@@ -247,7 +233,7 @@ namespace TacticalMapMFD.Features
                     float t = Mathf.InverseLerp(0.55f, 0.92f, lum);
                     return Color.Lerp(
                         new Color(0.50f, 0.45f, 0.35f),
-                        new Color(0.68f, 0.65f, 0.60f), // pale ridge/peak highlight
+                        new Color(0.68f, 0.65f, 0.60f),
                         t);
                 }
             }

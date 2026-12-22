@@ -1,4 +1,5 @@
 using HarmonyLib;
+using TacticalMapMFD.Features;
 using UnityEngine;
 
 namespace TacticalMapMFD.Core
@@ -52,6 +53,30 @@ namespace TacticalMapMFD.Core
                 }
 
                 __instance.RemoveAll();
+            }
+        }
+
+        // Clear TGP/GPS designated SPI when the player cancels all targets (e.g. hold Mouse 5).
+        [HarmonyPatch(typeof(CombatHUD), nameof(CombatHUD.DeselectAll))]
+        internal static class PatchCombatHudDeselectAllSpi
+        {
+            private static void Postfix()
+            {
+                if (TgpPanel.HasDesignatedSpi)
+                    TgpPanel.ClearDesignatedSpi();
+            }
+        }
+
+        // Reset HUD targetDesignator diamond & TGP fog state whenever the tactical map closes.
+        [HarmonyPatch(typeof(DynamicMap), nameof(DynamicMap.Minimize))]
+        internal static class PatchDynamicMapMinimizeResetDiamond
+        {
+            private static void Postfix()
+            {
+                RenderSettings.fog = true;
+                TgpPanel.OnMapClosed();
+                if (!TgpPanel.HasDesignatedSpi)
+                    SpiVanillaHudPatch.ResetTargetDesignator();
             }
         }
     }

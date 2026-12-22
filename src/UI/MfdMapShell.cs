@@ -50,6 +50,7 @@ namespace TacticalMapMFD.UI
         private static bool _hudInjected;
         private static bool _eventsSubscribed;
         private static float _nextRefreshTime;
+        private static bool _nextSlotIsLeft = true;
 
         private static readonly Dictionary<string, ClonedMfdEntry> _entries = new Dictionary<string, ClonedMfdEntry>();
         private static readonly HashSet<Button> _hookedButtons = new HashSet<Button>();
@@ -88,14 +89,40 @@ namespace TacticalMapMFD.UI
             ]
         }";
 
-        private const string HudLdgJson = @"{
-            ""formId"": ""tacticalmap.hud"",
+        private const string HudAltUnitsJson = @"{
+            ""formId"": ""tacticalmap.hud.alt"",
             ""target"": ""hud"",
             ""clearContainer"": true,
             ""fields"": [
-                { ""id"": ""ldg_guide"", ""type"": ""toggle"", ""label"": ""LDG GUIDE: AUTO"", ""stylePreset"": ""hud_toggle"", ""onClick"": ""toggle_ldg_guide"" }
+                { ""id"": ""alt_m"",  ""type"": ""toggle"", ""label"": ""M"",  ""stylePreset"": ""map_toggle"", ""onClick"": ""set_alt_unit"", ""payload"": ""Meters"" },
+                { ""id"": ""alt_ft"", ""type"": ""toggle"", ""label"": ""FT"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_alt_unit"", ""payload"": ""Feet"" }
             ]
         }";
+
+        private const string HudDistUnitsJson = @"{
+            ""formId"": ""tacticalmap.hud.dist"",
+            ""target"": ""hud"",
+            ""clearContainer"": true,
+            ""fields"": [
+                { ""id"": ""dist_km"", ""type"": ""toggle"", ""label"": ""KM"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_dist_unit"", ""payload"": ""Kilometers"" },
+                { ""id"": ""dist_nm"", ""type"": ""toggle"", ""label"": ""NM"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_dist_unit"", ""payload"": ""NauticalMiles"" },
+                { ""id"": ""dist_mi"", ""type"": ""toggle"", ""label"": ""MI"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_dist_unit"", ""payload"": ""Miles"" }
+            ]
+        }";
+
+        private const string HudSpeedUnitsJson = @"{
+            ""formId"": ""tacticalmap.hud.spd"",
+            ""target"": ""hud"",
+            ""clearContainer"": true,
+            ""fields"": [
+                { ""id"": ""spd_kph"", ""type"": ""toggle"", ""label"": ""KPH"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""Kph"" },
+                { ""id"": ""spd_kt"",  ""type"": ""toggle"", ""label"": ""KT"",  ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""Knots"" },
+                { ""id"": ""spd_mph"", ""type"": ""toggle"", ""label"": ""MPH"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""Mph"" },
+                { ""id"": ""spd_ms"",  ""type"": ""toggle"", ""label"": ""M/S"", ""stylePreset"": ""map_toggle"", ""onClick"": ""set_spd_unit"", ""payload"": ""MetersPerSecond"" }
+            ]
+        }";
+
+
 
         internal static void OnVirtualMfdReady(VirtualMFD mfd)
         {
@@ -149,15 +176,71 @@ namespace TacticalMapMFD.UI
                     RefreshInjectedStates();
                     break;
 
-                case "toggle_ldg_guide":
-                    Plugin.Cfg.AlwaysShowLandingGuidance.Value = !Plugin.Cfg.AlwaysShowLandingGuidance.Value;
-                    RefreshInjectedStates();
+                case "set_alt_unit":
+                    if (Enum.TryParse(evt.Payload, true, out HudAltitudeUnit altU))
+                    {
+                        Plugin.Cfg.AltitudeUnit.Value = altU;
+                        HudUnitPatch.AltitudeUnit = altU;
+                        Plugin.Instance?.Config?.Save();
+                        RefreshInjectedStates();
+                    }
+                    break;
+
+                case "set_dist_unit":
+                    if (Enum.TryParse(evt.Payload, true, out HudDistanceUnit distU))
+                    {
+                        Plugin.Cfg.DistanceUnit.Value = distU;
+                        HudUnitPatch.DistanceUnit = distU;
+                        Plugin.Instance?.Config?.Save();
+                        RefreshInjectedStates();
+                    }
+                    break;
+
+                case "set_spd_unit":
+                    if (Enum.TryParse(evt.Payload, true, out HudSpeedUnit spdU))
+                    {
+                        Plugin.Cfg.SpeedUnit.Value = spdU;
+                        HudUnitPatch.SpeedUnit = spdU;
+                        Plugin.Instance?.Config?.Save();
+                        RefreshInjectedStates();
+                    }
                     break;
             }
         }
 
         private static void OnApiChanged() => _needsInstall = true;
         internal static void RequestImmediateRefresh() => _nextRefreshTime = 0f;
+
+        internal static void RequestPanelReinstall()
+        {
+            CleanupEntries();
+            _needsInstall = true;
+            _nextRefreshTime = 0f;
+        }
+
+        private static readonly string[] DefaultCorePanelOrder = { "WPN", "TGP", "GPS", "NAV" };
+
+        private static List<string> ParseCorePanelOrder()
+        {
+            var result = new List<string>(DefaultCorePanelOrder.Length);
+            string raw = Plugin.Cfg?.PanelOrder?.Value;
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                var parts = raw.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var p in parts)
+                {
+                    string key = p.Trim().ToUpperInvariant();
+                    if (Array.IndexOf(DefaultCorePanelOrder, key) >= 0 && !result.Contains(key))
+                        result.Add(key);
+                }
+            }
+            foreach (var fallback in DefaultCorePanelOrder)
+            {
+                if (!result.Contains(fallback))
+                    result.Add(fallback);
+            }
+            return result;
+        }
 
         internal static bool RenderJsonIntoContainer(RectTransform container, string json)
         {
@@ -194,6 +277,8 @@ namespace TacticalMapMFD.UI
             var map = SceneSingleton<DynamicMap>.i;
             if (map == null) return;
 
+            EnsureMapVisible(map);
+
             if (_mfd == null)
             {
                 var found = UnityEngine.Object.FindFirstObjectByType<VirtualMFD>(FindObjectsInactive.Include);
@@ -206,15 +291,36 @@ namespace TacticalMapMFD.UI
             // Inject JSON-driven controls into TGT, MAP, and HUD once each singleton is ready
             if (!_tgtInjected) TryInjectTgtBoxButton();
             if (!_mapInjected) TryInjectMapOptionsButtons();
-            if (!_hudInjected) TryInjectHudLandingButton();
+            if (!_hudInjected) TryInjectHudUnitsRow();
+            // LDG GUIDE removed from HUD OPTIONS; controlled from NAV panel
 
             if (_mfd != null && _needsInstall && MfdTheme.HasCapturedTargetSelector)
             {
                 _needsInstall = false;
+                // 1. TacticalMapMFD's own panels in user-configured F1 order (after vanilla, before compatibility panels)
+                foreach (string panelKey in ParseCorePanelOrder())
+                {
+                    switch (panelKey)
+                    {
+                        case "WPN":
+                            InstallWpnPanel(_mfd);
+                            break;
+                        case "TGP":
+                            InstallClonedPalaPanel(_mfd, "tgp", "TGP", "TacticalMapMFD_TgpScreen", TgpPanel.Build, "[TGP]");
+                            break;
+                        case "GPS":
+                            InstallClonedPalaPanel(_mfd, "gps", "GPS", "TacticalMapMFD_GpsScreen", GpsPanel.Build, "[GPS]");
+                            break;
+                        case "NAV":
+                            InstallClonedPalaPanel(_mfd, "nav", "NAV", "TacticalMapMFD_NavScreen", NavPanel.Build, "[NAV]");
+                            break;
+                    }
+                }
+
+                // 2. Compatibility & external API panels (always last)
+                InstallAutopilotCompatPanel(_mfd);
                 if (TemplateCompat.Enabled)
                     InstallTemplateCompatPanel(_mfd);
-                InstallAutopilotCompatPanel(_mfd);
-                InstallWpnPanel(_mfd);
                 InstallExternalPages(_mfd);
             }
 
@@ -227,6 +333,77 @@ namespace TacticalMapMFD.UI
                 RefreshInjectedStates();
                 TerrainPalette.EnsureApplied(map);
             }
+        }
+
+        private static float _nextMapVisLogTime;
+
+        /// <summary>
+        /// Self-healing guard: if F1 / Configuration Manager or a camera switch leaves
+        /// DynamicMap invisible while DynamicMap.mapMaximized is still true, restore the
+        /// canvas/background/image visibility immediately and log the culprit once.
+        /// </summary>
+        private static void EnsureMapVisible(DynamicMap map)
+        {
+            bool logNow = Time.unscaledTime >= _nextMapVisLogTime;
+            bool restored = false;
+
+            if (!map.gameObject.activeSelf)
+            {
+                map.gameObject.SetActive(true);
+                restored = true;
+                if (logNow) Plugin.Log?.LogWarning("[Map] Restored DynamicMap.gameObject.activeSelf while mapMaximized was true.");
+            }
+            if (map.maximizedMapCanvas != null)
+            {
+                if (!map.maximizedMapCanvas.gameObject.activeSelf)
+                {
+                    map.maximizedMapCanvas.gameObject.SetActive(true);
+                    restored = true;
+                    if (logNow) Plugin.Log?.LogWarning("[Map] Restored maximizedMapCanvas.gameObject.activeSelf while mapMaximized was true.");
+                }
+                if (!map.maximizedMapCanvas.enabled)
+                {
+                    map.maximizedMapCanvas.enabled = true;
+                    restored = true;
+                    if (logNow) Plugin.Log?.LogWarning("[Map] Restored maximizedMapCanvas.enabled while mapMaximized was true.");
+                }
+            }
+            if (map.mapBackground != null && !map.mapBackground.enabled)
+            {
+                map.mapBackground.enabled = true;
+                restored = true;
+                if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapBackground.enabled while mapMaximized was true.");
+            }
+            if (map.mapImage != null)
+            {
+                if (!map.mapImage.activeSelf)
+                {
+                    map.mapImage.SetActive(true);
+                    restored = true;
+                    if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapImage.activeSelf while mapMaximized was true.");
+                }
+                var img = map.mapImage.GetComponent<Image>();
+                if (img != null)
+                {
+                    if (!img.enabled)
+                    {
+                        img.enabled = true;
+                        restored = true;
+                        if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapImage Image.enabled while mapMaximized was true.");
+                    }
+                    if (img.color.a < 0.05f)
+                    {
+                        var c = img.color;
+                        c.a = 1f;
+                        img.color = c;
+                        restored = true;
+                        if (logNow) Plugin.Log?.LogWarning("[Map] Restored mapImage Image.color.a while mapMaximized was true.");
+                    }
+                }
+            }
+
+            if (restored && logNow)
+                _nextMapVisLogTime = Time.unscaledTime + 5f;
         }
 
         // ==================== 1. TGT PANEL: 'BOX' (JSON-DRIVEN) ====================
@@ -277,6 +454,7 @@ namespace TacticalMapMFD.UI
                 brt.offsetMin = Vector2.zero;
                 brt.offsetMax = Vector2.zero;
                 btn.onClick.AddListener(() => TacticalMapApi.NotifyFormEvent(def.formId, f.id, "onClick", f.onClick, (!Plugin.Cfg.EnableRegionSelect.Value).ToString()));
+                MfdTooltip.Attach(btn.gameObject, "Toggle ALT+drag rectangular box selection on the map.");
 
                 _controls["box"] = new MfdRenderedControl { Id = "box", StylePreset = f.stylePreset, FrameImage = frameImg, Label = tmp, Style = style };
             }
@@ -320,7 +498,7 @@ namespace TacticalMapMFD.UI
             rt.anchorMax = new Vector2(1f, 0f);
             rt.pivot = new Vector2(0.5f, 0f);
             rt.anchoredPosition = new Vector2(0f, bottomOffset);
-            rt.sizeDelta = new Vector2(-14f, 48f);
+            rt.sizeDelta = new Vector2(-14f, sectionName.StartsWith("TacticalMapMFD_Hud", StringComparison.Ordinal) ? 30f : 48f);
 
             var bg = go.AddComponent<Image>();
             bg.sprite = MfdTheme.ButtonFillSprite;
@@ -386,56 +564,75 @@ namespace TacticalMapMFD.UI
                 brt.anchorMax = new Vector2(0f, 0.5f);
                 brt.pivot = new Vector2(0f, 0.5f);
                 brt.anchoredPosition = new Vector2(leftArea + i * (w + gap), 0f);
-                brt.sizeDelta = new Vector2(w, 30f);
+                brt.sizeDelta = new Vector2(w, sectionName.StartsWith("TacticalMapMFD_Hud", StringComparison.Ordinal) ? 22f : 30f);
 
                 var captured = f;
                 btn.onClick.AddListener(() => TacticalMapApi.NotifyFormEvent(def.formId, captured.id, "onClick", captured.onClick, captured.label, captured.payload));
+                string tip = captured.id switch
+                {
+                    "terrain_van" => "Use default vanilla tactical map terrain colors.",
+                    "terrain_carto" => "Apply high-readability cartographic terrain palette.",
+                    "terrain_night" => "Apply low-glare night MFD terrain palette.",
+                    "terrain_hicon" => "Apply high-contrast terrain palette.",
+                    "base_fix" => "Prevent airbase clicks from accidentally targeting units inside the base.",
+                    "all_bases" => "Show non-friendly bases on the tactical map and NAV switcher.",
+                    "alt_m" => "Display altitude in meters (m).",
+                    "alt_ft" => "Display altitude in feet (ft).",
+                    "dist_km" => "Display distance/range in kilometers and meters (km / m).",
+                    "dist_nm" => "Display distance/range in nautical miles and yards (nm / yd).",
+                    "dist_mi" => "Display distance/range in statute miles and feet (mi / ft).",
+                    "spd_kph" => "Display speed in kilometers per hour (km/h).",
+                    "spd_kt" => "Display speed in knots (kt).",
+                    "spd_mph" => "Display speed in miles per hour (mph).",
+                    "spd_ms" => "Display speed in meters per second (m/s).",
+                    _ => null
+                };
+                MfdTooltip.Attach(btn.gameObject, tip);
                 _controls[f.id] = new MfdRenderedControl { Id = f.id, StylePreset = f.stylePreset, FrameImage = frameImg, Label = tmp, Style = style };
             }
         }
 
-        // ==================== 3. HUD PANEL: EXPAND HEIGHT & ADD 'LDG GUIDE' (JSON-DRIVEN) ====================
-        private static void TryInjectHudLandingButton()
+        // ==================== 3. HUD PANEL: 'UNITS' (METRIC / IMPERIAL) ====================
+        private static void TryInjectHudUnitsRow()
         {
             var hudOpts = SceneSingleton<HUDOptions>.i;
             if (hudOpts == null || hudOpts.screen == null || hudOpts.screen.displayPanel == null)
                 return;
 
-            var panelRt = hudOpts.screen.displayPanel.transform as RectTransform;
-            if (panelRt == null) return;
-
-            if (panelRt.Find("TacticalMapMFD_LdgGuide") != null)
+            Transform panel = hudOpts.screen.displayPanel.transform;
+            if (panel.Find("TacticalMapMFD_HudAltSection") != null)
             {
                 _hudInjected = true;
                 return;
             }
 
             MfdTheme.CaptureFromLiveUi(_mfd);
-            if (!MfdTheme.HasCapturedHudOptions) return;
+            if (!MfdTheme.HasCapturedMapOptions) return;
 
-            const float extraHeight = 48f;
-            panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, panelRt.sizeDelta.y + extraHeight);
-            panelRt.anchoredPosition = new Vector2(panelRt.anchoredPosition.x, panelRt.anchoredPosition.y - extraHeight * (1f - panelRt.pivot.y));
-
-            var def = MfdJsonFormParser.Parse(HudLdgJson);
-            if (def?.fields != null && def.fields.Length > 0)
+            // Extend HUD OPTIONS downward so ALT / DIST / SPEED sit cleanly below SHIPS with zero overlap
+            var panelRt = panel as RectTransform;
+            if (panelRt != null)
             {
-                var f = def.fields[0];
-                var style = MfdTheme.GetControl(f.stylePreset);
-                var btn = MfdJsonFormRenderer.CreatePresetButton(panelRt, "TacticalMapMFD_LdgGuide", f.label, style, Plugin.Cfg.AlwaysShowLandingGuidance.Value, out Image frameImg, out TextMeshProUGUI tmp);
-                var rt = (RectTransform)btn.transform;
-                rt.anchorMin = new Vector2(0.5f, 0f);
-                rt.anchorMax = new Vector2(0.5f, 0f);
-                rt.pivot = new Vector2(0.5f, 0f);
-                rt.anchoredPosition = new Vector2(0f, 12f);
-                rt.sizeDelta = new Vector2(190f, 28f);
-
-                btn.onClick.AddListener(() => TacticalMapApi.NotifyFormEvent(def.formId, f.id, "onClick", f.onClick, (!Plugin.Cfg.AlwaysShowLandingGuidance.Value).ToString()));
-                _controls["ldg_guide"] = new MfdRenderedControl { Id = "ldg_guide", StylePreset = f.stylePreset, FrameImage = frameImg, Label = tmp, Style = style };
+                const float extraHeight = 112f; // 3 * 30f rows + 2 * 4f gaps + 14f padding
+                if (Mathf.Approximately(panelRt.anchorMin.y, panelRt.anchorMax.y))
+                {
+                    float oldPivotY = panelRt.pivot.y;
+                    panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, panelRt.sizeDelta.y + extraHeight);
+                    // Keep the top edge (HUD OPTIONS title) anchored at the same vertical position
+                    float shiftY = -extraHeight * (1f - oldPivotY);
+                    panelRt.anchoredPosition = new Vector2(panelRt.anchoredPosition.x, panelRt.anchoredPosition.y + shiftY);
+                }
+                else
+                {
+                    panelRt.offsetMin = new Vector2(panelRt.offsetMin.x, panelRt.offsetMin.y - extraHeight);
+                }
             }
 
+            BuildMapJsonRow(panel, "TacticalMapMFD_HudAltSection", "ALT", 78f, HudAltUnitsJson);
+            BuildMapJsonRow(panel, "TacticalMapMFD_HudDistSection", "DIST", 44f, HudDistUnitsJson);
+            BuildMapJsonRow(panel, "TacticalMapMFD_HudSpdSection", "SPEED", 10f, HudSpeedUnitsJson);
             _hudInjected = true;
-            Plugin.Log?.LogInfo("[UI] Expanded HUD OPTIONS (+48px) and injected JSON-driven 'LDG GUIDE' toggle.");
+            Plugin.Log?.LogInfo("[UI] Injected ALT / DIST / SPEED unit selector rows into HUD OPTIONS.");
         }
 
         // ==================== 4. CLONED PALA PANELS (TEMPLATE / AP / WPN) ====================
@@ -475,13 +672,7 @@ namespace TacticalMapMFD.UI
             }
             if (palaScreen == null) return;
 
-            bool isLeft = palaOnLeft;
-            int slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            if (slot < 0)
-            {
-                isLeft = !palaOnLeft;
-                slot = FindFreeSlot(isLeft ? leftBtns : rightBtns, isLeft ? leftScreens : rightScreens);
-            }
+            int slot = FindNextAlternatingFreeSlot(leftBtns, leftScreens, rightBtns, rightScreens, out bool isLeft);
             if (slot < 0)
             {
                 Plugin.Log?.LogWarning($"{logTag} No free VirtualMFD bezel slot available for '{tabLabel}' panel.");
@@ -511,6 +702,40 @@ namespace TacticalMapMFD.UI
             if (btnHighlight != null) clonedScreen.highlight = btnHighlight;
 
             buildAction?.Invoke(clonedScreen);
+
+            // Enforce panel side relative to its bezel button:
+            //   left button  -> panel grows LEFT  (pivot.x = 1, drawn left of left bezel)
+            //   right button -> panel grows RIGHT (pivot.x = 0, drawn right of right bezel)
+            if (clonedScreen.displayPanel != null)
+            {
+                var dp = clonedScreen.displayPanel.transform as RectTransform;
+                MFDScreen vanillaRef = screens.FirstOrDefault(s => s != null && s != clonedScreen && !s.name.StartsWith("TacticalMapMFD_") && s.displayPanel != null);
+                if (vanillaRef != null && clonedScreen.transform.parent != vanillaRef.transform.parent)
+                    clonedScreen.transform.SetParent(vanillaRef.transform.parent, false);
+
+                if (dp != null)
+                {
+                    float targetAnchorX = isLeft ? 0f : 1f;
+                    float targetPivotX = isLeft ? 1f : 0f;
+                    float sideGap = isLeft ? -12f : 12f;
+                    var refRt = vanillaRef != null ? vanillaRef.displayPanel.transform as RectTransform : null;
+                    if (refRt != null && isLeft != palaOnLeft)
+                    {
+                        dp.anchorMin = new Vector2(targetAnchorX, dp.anchorMin.y);
+                        dp.anchorMax = new Vector2(targetAnchorX, dp.anchorMax.y);
+                        dp.pivot = new Vector2(targetPivotX, dp.pivot.y);
+                        dp.anchoredPosition = new Vector2(Mathf.Abs(refRt.anchoredPosition.x) * (isLeft ? -1f : 1f) + sideGap, dp.anchoredPosition.y);
+                    }
+                    else if (isLeft != palaOnLeft)
+                    {
+                        dp.anchorMin = new Vector2(targetAnchorX, dp.anchorMin.y);
+                        dp.anchorMax = new Vector2(targetAnchorX, dp.anchorMax.y);
+                        dp.pivot = new Vector2(targetPivotX, dp.pivot.y);
+                        dp.anchoredPosition = new Vector2(isLeft ? -Mathf.Abs(dp.anchoredPosition.x) : Mathf.Abs(dp.anchoredPosition.x), dp.anchoredPosition.y);
+                    }
+                    clonedScreen.transform.SetAsLastSibling();
+                }
+            }
 
             while (screens.Count <= slot) screens.Add(null);
             screens[slot] = clonedScreen;
@@ -559,13 +784,7 @@ namespace TacticalMapMFD.UI
             {
                 if (_entries.ContainsKey(page.Id)) continue;
 
-                bool isLeft = false;
-                int slot = FindFreeSlot(rightBtns, rightScreens);
-                if (slot < 0)
-                {
-                    isLeft = true;
-                    slot = FindFreeSlot(leftBtns, leftScreens);
-                }
+                int slot = FindNextAlternatingFreeSlot(leftBtns, leftScreens, rightBtns, rightScreens, out bool isLeft);
                 if (slot < 0) continue;
 
                 var btns = isLeft ? leftBtns : rightBtns;
@@ -620,8 +839,15 @@ namespace TacticalMapMFD.UI
             SetCtrl("base_fix", "BASE FIX", Plugin.Cfg.FixBaseSelectionConflict.Value);
             SetCtrl("all_bases", "ALL BASES", Plugin.Cfg.ShowAllFactionBases.Value);
 
-            bool ldg = Plugin.Cfg.AlwaysShowLandingGuidance.Value;
-            SetCtrl("ldg_guide", ldg ? "LDG GUIDE: ON" : "LDG GUIDE: AUTO", ldg);
+            SetCtrl("alt_m", "M", HudUnitPatch.AltitudeUnit == HudAltitudeUnit.Meters);
+            SetCtrl("alt_ft", "FT", HudUnitPatch.AltitudeUnit == HudAltitudeUnit.Feet);
+            SetCtrl("dist_km", "KM", HudUnitPatch.DistanceUnit == HudDistanceUnit.Kilometers);
+            SetCtrl("dist_nm", "NM", HudUnitPatch.DistanceUnit == HudDistanceUnit.NauticalMiles);
+            SetCtrl("dist_mi", "MI", HudUnitPatch.DistanceUnit == HudDistanceUnit.Miles);
+            SetCtrl("spd_kph", "KPH", HudUnitPatch.SpeedUnit == HudSpeedUnit.Kph);
+            SetCtrl("spd_kt", "KT", HudUnitPatch.SpeedUnit == HudSpeedUnit.Knots);
+            SetCtrl("spd_mph", "MPH", HudUnitPatch.SpeedUnit == HudSpeedUnit.Mph);
+            SetCtrl("spd_ms", "M/S", HudUnitPatch.SpeedUnit == HudSpeedUnit.MetersPerSecond);
         }
 
         private static void SetCtrl(string id, string text, bool enabled)
@@ -644,6 +870,33 @@ namespace TacticalMapMFD.UI
 
             var child = imgs.FirstOrDefault(i => i != null && i.gameObject != btn.gameObject && i != btn.targetGraphic);
             return child ?? (btn.targetGraphic as Image);
+        }
+
+        private static int FindNextAlternatingFreeSlot(
+            List<Button> leftBtns, List<MFDScreen> leftScreens,
+            List<Button> rightBtns, List<MFDScreen> rightScreens,
+            out bool isLeft)
+        {
+            bool preferLeft = _nextSlotIsLeft;
+            int slot = FindFreeSlot(preferLeft ? leftBtns : rightBtns, preferLeft ? leftScreens : rightScreens);
+            if (slot >= 0)
+            {
+                isLeft = preferLeft;
+                _nextSlotIsLeft = !preferLeft;
+                return slot;
+            }
+
+            bool fallbackLeft = !preferLeft;
+            slot = FindFreeSlot(fallbackLeft ? leftBtns : rightBtns, fallbackLeft ? leftScreens : rightScreens);
+            if (slot >= 0)
+            {
+                isLeft = fallbackLeft;
+                _nextSlotIsLeft = !fallbackLeft;
+                return slot;
+            }
+
+            isLeft = preferLeft;
+            return -1;
         }
 
         private static int FindFreeSlot(List<Button> buttons, List<MFDScreen> screens)
@@ -710,6 +963,7 @@ namespace TacticalMapMFD.UI
             _tgtInjected = false;
             _mapInjected = false;
             _hudInjected = false;
+            _nextSlotIsLeft = true;
         }
 
         public static void Cleanup()
@@ -721,6 +975,7 @@ namespace TacticalMapMFD.UI
                 _eventsSubscribed = false;
             }
             MfdPointerShield.Reset();
+            SpiGuidancePatch.ClearCache();
             CleanupEntries();
             _mfd = null;
         }
