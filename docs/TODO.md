@@ -6,3 +6,4 @@
 - **Music Player Integration:** Listen and control your music through MFD.(youtube-spotify)
 - **Designation marker on the TGP:** It becomes more clear that target is designated in the TGP view. Like text and stuff.
 - **Better Factory Output View On The Faction Panel:** As the title suggests. Will add a new option to the select in the faction page that shows factories and their output with timers. Right now it could be bugged.
+- **HUD Fade for LOS:** Just a slight fading for targets to which you don't have LOS
