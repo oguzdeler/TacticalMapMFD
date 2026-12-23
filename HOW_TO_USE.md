@@ -65,7 +65,7 @@ GPS targets are completely **separate** from TGP designation and work **without*
 - **Slew / Go (`GO`) & Delete (`X`):**
   - **`GO`**: Centers the map on the target (or slews the TGP to it if TGP is active).
   - **`X`**: Deletes **only** that waypoint and its own marker unit. In-flight munitions tracking other GPS targets are unaffected.
-  - Saved GPS targets persist across respawns and game restarts (`BepInEx/plugins/TacticalMapMFD/tacticalmap_gps_targets.json`).
+  - Saved GPS targets persist across respawns (`BepInEx/plugins/TacticalMapMFD/tacticalmap_gps_targets.json`).
 
 ![GPS TARGETS panel with saved waypoints](docs/images/gps-panel-list.png)
 ![GPS amber diamonds and TGP cyan reticle on the tactical map](docs/images/map-gps-tgp-icons.png)
