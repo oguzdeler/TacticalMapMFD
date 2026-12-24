@@ -139,4 +139,4 @@ Laser designation, fuel dump, and jettison are disabled in multiplayer (host & c
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+GNU General Public License v3.0. — see [LICENSE](LICENSE).
