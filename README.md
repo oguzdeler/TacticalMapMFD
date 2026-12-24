@@ -139,4 +139,9 @@ Laser designation, fuel dump, and jettison are disabled in multiplayer (host & c
 
 ## License
 
-GNU General Public License v3.0. — see [LICENSE](LICENSE).
+Copyright (C) 2026 oguzdeler
+
+This project is licensed under the GNU General Public License
+v3.0 only (GPL-3.0-only).
+
+See [LICENSE](LICENSE) for details.
