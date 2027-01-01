@@ -279,6 +279,7 @@ namespace TacticalMapMFD.Features
 
         public static void LateUpdate()
         {
+            if (MfdMapShell.IsCorePanelOverridden("WPN")) return;
             var hud = SceneSingleton<CombatHUD>.i;
             Aircraft ac = hud != null ? hud.aircraft : null;
 
@@ -1766,6 +1767,7 @@ namespace TacticalMapMFD.Features
         /// </summary>
         public static void DrawHudOverlay()
         {
+            if (MfdMapShell.IsCorePanelOverridden("WPN")) return;
             if (!_dumpFuelActive) return;
             Aircraft ac = _trackedAircraft;
             if (ac == null || ac.disabled || _isHelicopter || !ac.IsServer || GameplayUI.GameIsPaused)

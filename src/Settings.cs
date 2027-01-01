@@ -154,9 +154,9 @@ namespace TacticalMapMFD
             TgpHotasVerticalAxis = cfg.Bind(tgp, "TGP HOTAS Vertical Axis", "",
                 "Optional Rewired or Unity axis name for TGP vertical slew (falls back to Map Nav Vertical Axis when empty).");
             TgpLockKey = cfg.Bind(tgp, "TGP Lock Key", KeyCode.Space,
-                "Key to lock/designate the TGP crosshair (POINT or MTRK mode) while TGP is active.");
+                "Short press toggles POINT <-> AREA (POINT auto-enables Designation & Laser; AREA stops both). Hold to Boresight.");
             TgpLockButton = cfg.Bind(tgp, "TGP Lock Rewired Button", "",
-                "Optional Rewired button name to lock/designate the TGP crosshair.");
+                "Optional Rewired button name: short press toggles POINT <-> AREA (POINT auto-enables Designation & Laser; AREA stops both), hold to Boresight.");
 
             const string navOvr = "8. NAV Landing Overlay";
             EnableNavOverlay = cfg.Bind(navOvr, "Enable NAV HUD Overlay", true,

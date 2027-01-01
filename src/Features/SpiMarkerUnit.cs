@@ -583,6 +583,10 @@ namespace TacticalMapMFD.Features
             def.unitName = label;
             def.bogeyName = label;
             def.code = label;
+            // Inherit the template's Encyclopedia LookupIndex so serialization never throws
+            // "was not in Encyclopedia lookup" without mutating Encyclopedia.i.IndexLookup.
+            if (source is INetworkDefinition srcNet && def is INetworkDefinition dstNet)
+                dstNet.LookupIndex = srcNet.LookupIndex;
             def.radarSize = 0f;
             // Non-zero visibleRange (100f * 1000f magnification = 100km) lets LaserDesignator.LaseTargets()
             // pass Unit.LineOfSight while the unit itself has zero renderers/colliders.

@@ -185,6 +185,9 @@ namespace TacticalMapMFD.Features
 
         public static void LateUpdate()
         {
+            if (MfdMapShell.IsCorePanelOverridden("NAV"))
+                return;
+
             if (Time.unscaledTime >= _nextAirbaseRefresh)
             {
                 _nextAirbaseRefresh = Time.unscaledTime + 0.5f;
@@ -354,6 +357,7 @@ namespace TacticalMapMFD.Features
 
         public static void DrawOverlay()
         {
+            if (MfdMapShell.IsCorePanelOverridden("NAV")) return;
             if (Plugin.Cfg == null) return;
             if (DynamicMap.mapMaximized || GameplayUI.GameIsPaused) return;
             if (!GameManager.GetLocalAircraft(out Aircraft ac) || ac == null || ac.disabled) return;

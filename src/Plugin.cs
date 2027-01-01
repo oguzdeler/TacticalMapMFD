@@ -19,13 +19,24 @@ namespace TacticalMapMFD
     {
         public const string PluginGuid = "com.nuclearoption.tacticalmapmfd";
         public const string PluginName = "Tactical Map MFD";
-        public const string PluginVersion = "1.2.0";
+        public const string PluginVersion = "1.2.1";
 
         internal static ManualLogSource Log;
         internal static Plugin Instance;
         internal static Settings Cfg;
 
         private Harmony _harmony;
+        private float _nextUpdateErrLog;
+        private float _nextLateUpdateErrLog;
+        private float _nextOnGuiErrLog;
+
+        private static void LogThrottledError(string scope, Exception ex, ref float nextAllowedTime)
+        {
+            float now = UnityEngine.Time.unscaledTime;
+            if (now < nextAllowedTime) return;
+            nextAllowedTime = now + 2.0f;
+            Log?.LogError($"{scope} error: {ex.Message}");
+        }
 
         private void Awake()
         {
@@ -55,7 +66,7 @@ namespace TacticalMapMFD
             }
             catch (Exception ex)
             {
-                Log.LogError($"Update error: {ex.Message}");
+                LogThrottledError("Update", ex, ref _nextUpdateErrLog);
             }
         }
 
@@ -70,7 +81,7 @@ namespace TacticalMapMFD
             }
             catch (Exception ex)
             {
-                Log.LogError($"LateUpdate error: {ex.Message}");
+                LogThrottledError("LateUpdate", ex, ref _nextLateUpdateErrLog);
             }
         }
 
@@ -91,7 +102,7 @@ namespace TacticalMapMFD
             }
             catch (Exception ex)
             {
-                Log.LogError($"OnGUI error: {ex.Message}");
+                LogThrottledError("OnGUI", ex, ref _nextOnGuiErrLog);
             }
         }
 

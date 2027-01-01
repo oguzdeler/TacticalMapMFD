@@ -55,6 +55,7 @@ namespace TacticalMapMFD.UI
         private static readonly Dictionary<string, ClonedMfdEntry> _entries = new Dictionary<string, ClonedMfdEntry>();
         private static readonly HashSet<Button> _hookedButtons = new HashSet<Button>();
         private static readonly Dictionary<string, MfdRenderedControl> _controls = new Dictionary<string, MfdRenderedControl>(StringComparer.OrdinalIgnoreCase);
+        private static readonly HashSet<string> _overriddenCorePanels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // ==================== JSON DEFINITIONS FOR ALL MOD UI ====================
 
@@ -208,7 +209,41 @@ namespace TacticalMapMFD.UI
             }
         }
 
-        private static void OnApiChanged() => _needsInstall = true;
+        private static readonly string[] DefaultCorePanelOrder = { "WPN", "TGP", "GPS", "NAV" };
+
+        internal static bool IsCorePanelOverridden(string coreKey)
+        {
+            return !string.IsNullOrEmpty(coreKey) && _overriddenCorePanels.Contains(coreKey);
+        }
+
+        private static void RefreshOverriddenCorePanels()
+        {
+            _overriddenCorePanels.Clear();
+            foreach (var page in TacticalMapApi.RegisteredPages)
+            {
+                if (page == null) continue;
+                foreach (string coreKey in DefaultCorePanelOrder)
+                {
+                    if (string.Equals(page.TabLabel?.Trim(), coreKey, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(page.Id?.Trim(), coreKey, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _overriddenCorePanels.Add(coreKey);
+                    }
+                }
+            }
+        }
+
+        private static void OnApiChanged()
+        {
+            var prev = new HashSet<string>(_overriddenCorePanels, StringComparer.OrdinalIgnoreCase);
+            RefreshOverriddenCorePanels();
+            bool overrideChanged = !prev.SetEquals(_overriddenCorePanels);
+            if (overrideChanged && _entries.Count > 0)
+                RequestPanelReinstall();
+            else
+                _needsInstall = true;
+        }
+
         internal static void RequestImmediateRefresh() => _nextRefreshTime = 0f;
 
         internal static void RequestPanelReinstall()
@@ -217,8 +252,6 @@ namespace TacticalMapMFD.UI
             _needsInstall = true;
             _nextRefreshTime = 0f;
         }
-
-        private static readonly string[] DefaultCorePanelOrder = { "WPN", "TGP", "GPS", "NAV" };
 
         private static List<string> ParseCorePanelOrder()
         {
@@ -297,9 +330,18 @@ namespace TacticalMapMFD.UI
             if (_mfd != null && _needsInstall && MfdTheme.HasCapturedTargetSelector)
             {
                 _needsInstall = false;
+                RefreshOverriddenCorePanels();
+
                 // 1. TacticalMapMFD's own panels in user-configured F1 order (after vanilla, before compatibility panels)
+                // Skip any core panel overridden by a patched compatibility mod (e.g., Short Final registering 'NAV').
                 foreach (string panelKey in ParseCorePanelOrder())
                 {
+                    if (IsCorePanelOverridden(panelKey))
+                    {
+                        Plugin.Log?.LogInfo($"[{panelKey}] Disabled built-in '{panelKey}' panel and features (overridden by compatibility mod).");
+                        continue;
+                    }
+
                     switch (panelKey)
                     {
                         case "WPN":

@@ -22,9 +22,13 @@ namespace TacticalMapMFD.Features
         public static readonly MethodInfo EffectiveGearMethod =
             AccessTools.Method(typeof(NavLandingGuidance), nameof(ShouldShowGuidanceForGear));
 
+        private static int _totalPatchedCount;
+        private static bool _loggedPatchSummary;
+
         public static bool ShouldShowGuidanceForGear(Aircraft aircraft)
         {
             if (aircraft == null) return false;
+            if (MfdMapShell.IsCorePanelOverridden("NAV")) return aircraft.gearDeployed;
             return aircraft.gearDeployed || Plugin.Cfg.AlwaysShowLandingGuidance.Value;
         }
 
@@ -46,8 +50,12 @@ namespace TacticalMapMFD.Features
                 }
             }
 
-            if (replaced > 0)
-                Plugin.Log?.LogInfo($"[NAV] Patched {replaced} landing-guidance gear check(s).");
+            _totalPatchedCount += replaced;
+            if (!_loggedPatchSummary && _totalPatchedCount > 0)
+            {
+                _loggedPatchSummary = true;
+                Plugin.Log?.LogInfo($"[NAV] Landing-guidance gear check patch active (initial: {replaced}).");
+            }
         }
     }
 
@@ -59,7 +67,7 @@ namespace TacticalMapMFD.Features
     {
         private static void Postfix(Aircraft __instance)
         {
-            if (__instance == null) return;
+            if (__instance == null || MfdMapShell.IsCorePanelOverridden("NAV")) return;
             if (!GameManager.GetLocalAircraft(out Aircraft localAc) || localAc != __instance)
                 return;
 

@@ -77,6 +77,14 @@ namespace TacticalMapMFD.Features
         private static bool _rmbDragging;
         private static Vector2 _lastMousePos;
 
+        // HOTAS / key TGP lock short-press (POINT <-> AREA) vs hold (BORESIGHT) state
+        private const float TgpLockHoldThreshold = 0.55f;
+        private static bool _tgpLockHeld;
+        private static float _tgpLockHoldTime;
+        private static bool _tgpLockHoldTriggered;
+        private static float _nextHotasZoomTime;
+        private const float HotasZoomRepeatDelay = 0.18f;
+
         // Camera, Volume & RenderTexture
         private static GameObject _camGo;
         private static Camera _tgpCam;
@@ -147,6 +155,7 @@ namespace TacticalMapMFD.Features
         public static void ClearDesignatedSpi()
         {
             _hasDesignatedSpi = false;
+            _laserOn = false;
             SpiMarkerUnit.ClearTgpMarker();
             SpiVanillaHudPatch.ResetTargetDesignator();
             RefreshButtons();
@@ -159,6 +168,9 @@ namespace TacticalMapMFD.Features
             _trackedUnit = null;
             _laserOn = false;
             _rmbDragging = false;
+            _tgpLockHeld = false;
+            _tgpLockHoldTime = 0f;
+            _tgpLockHoldTriggered = false;
             SpiVanillaHudPatch.ResetTargetDesignator();
             RefreshButtons();
         }
@@ -166,6 +178,9 @@ namespace TacticalMapMFD.Features
         public static void OnMapClosed()
         {
             _rmbDragging = false;
+            _tgpLockHeld = false;
+            _tgpLockHoldTime = 0f;
+            _tgpLockHoldTriggered = false;
             if (_tgpCam != null) _tgpCam.enabled = false;
             if (_tgpVolume != null) _tgpVolume.enabled = false;
             UpdateInputShield();
@@ -432,12 +447,33 @@ namespace TacticalMapMFD.Features
         {
             _hasPointLock = false;
             _trackedUnit = null;
-            _hasDesignatedSpi = false;
+            _laserOn = false;
             _trackMode = TgpTrackMode.Area;
             if (GameManager.GetLocalAircraft(out Aircraft ac) && ac != null)
             {
                 _yawDeg = ac.transform.eulerAngles.y;
                 _pitchDeg = 10f;
+            }
+            ClearDesignatedSpi();
+        }
+
+        private static void HandleTgpLockShortPress()
+        {
+            if (_trackMode == TgpTrackMode.Point)
+            {
+                _trackMode = TgpTrackMode.Area;
+                _hasPointLock = false;
+                _trackedUnit = null;
+                ClearDesignatedSpi();
+                return;
+            }
+
+            LockCurrentCrosshair(preferUnit: false);
+            if (_hasPointLock)
+            {
+                SetDesignatedSpi(_lockedPoint, "TGP-PT", clearUnitTarget: true);
+                if (MultiplayerGuard.CanUseLaser)
+                    _laserOn = true;
             }
             RefreshButtons();
         }
@@ -769,6 +805,7 @@ namespace TacticalMapMFD.Features
 
         public static void LateUpdate()
         {
+            if (MfdMapShell.IsCorePanelOverridden("TGP")) return;
             UpdateInputShield();
             SpiMarkerUnit.CheckAircraftChanged();
 
@@ -822,12 +859,26 @@ namespace TacticalMapMFD.Features
             Vector3 mountPos = ac.transform.position + ac.transform.forward * 2.2f - ac.transform.up * 1.1f;
             _camGo.transform.position = mountPos;
 
-            // Mouse wheel zoom
+            // Mouse wheel zoom + native camera/HOTAS "Zoom View" binding
             float scroll = Input.mouseScrollDelta.y;
             if (Mathf.Abs(scroll) > 0.01f && !MapInputRouter.PointerOverMfdUi)
             {
                 if (scroll > 0f && _zoomIndex < ZoomLevels.Length - 1) _zoomIndex++;
                 else if (scroll < 0f && _zoomIndex > 0) _zoomIndex--;
+            }
+            else if (!MapInputRouter.PointerOverMfdUi)
+            {
+                float zoomAxis = MapNavInput.ReadAxisSafe("Zoom View");
+                if (Mathf.Abs(zoomAxis) > 0.05f && Time.unscaledTime >= _nextHotasZoomTime)
+                {
+                    if (zoomAxis > 0f && _zoomIndex < ZoomLevels.Length - 1) _zoomIndex++;
+                    else if (zoomAxis < 0f && _zoomIndex > 0) _zoomIndex--;
+                    _nextHotasZoomTime = Time.unscaledTime + HotasZoomRepeatDelay;
+                }
+                else if (Mathf.Abs(zoomAxis) <= 0.05f)
+                {
+                    _nextHotasZoomTime = 0f;
+                }
             }
 
             // Smooth pixel-exact mouse RMB drag slewing (avoids GetAxisRaw stutter & POINT-mode feedback jitter)
@@ -895,11 +946,37 @@ namespace TacticalMapMFD.Features
                 }
             }
 
-            // Lock/designate shortcut
-            if (MapNavInput.ReadButtonDownSafe(Plugin.Cfg.TgpLockKey.Value, Plugin.Cfg.TgpLockButton.Value))
+            // HOTAS / key TGP lock shortcut:
+            // - Short press: toggle POINT <-> AREA (POINT auto-enables Designation & Laser; AREA stops both)
+            // - Hold (>= 0.55s): BORESIGHT (and stops Designation & Laser)
+            bool lockHeld = MapNavInput.ReadButtonHeldSafe(Plugin.Cfg.TgpLockKey.Value, Plugin.Cfg.TgpLockButton.Value);
+            if (lockHeld)
             {
-                LockCurrentCrosshair(preferUnit: true);
-                RefreshButtons();
+                if (!_tgpLockHeld)
+                {
+                    _tgpLockHeld = true;
+                    _tgpLockHoldTime = 0f;
+                    _tgpLockHoldTriggered = false;
+                }
+                else
+                {
+                    _tgpLockHoldTime += Time.unscaledDeltaTime;
+                    if (!_tgpLockHoldTriggered && _tgpLockHoldTime >= TgpLockHoldThreshold)
+                    {
+                        _tgpLockHoldTriggered = true;
+                        Boresight();
+                    }
+                }
+            }
+            else if (_tgpLockHeld)
+            {
+                bool wasShortPress = !_tgpLockHoldTriggered;
+                _tgpLockHeld = false;
+                _tgpLockHoldTime = 0f;
+                _tgpLockHoldTriggered = false;
+
+                if (wasShortPress)
+                    HandleTgpLockShortPress();
             }
 
             // Apply track stabilization (while actively slewing in POINT mode, follow gimbal directly with zero feedback bounce)
@@ -1046,6 +1123,7 @@ namespace TacticalMapMFD.Features
 
         public static void DrawOverlay()
         {
+            if (MfdMapShell.IsCorePanelOverridden("TGP")) return;
             DrawSpiHudMarker();
             if (!IsActive || _rt == null) return;
             EnsureGuiResources();

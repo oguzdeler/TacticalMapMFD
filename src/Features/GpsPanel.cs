@@ -604,6 +604,7 @@ namespace TacticalMapMFD.Features
         /// </summary>
         public static void DrawMapOverlay()
         {
+            if (MfdMapShell.IsCorePanelOverridden("GPS")) return;
             if (!DynamicMap.mapMaximized || TgpPanel.IsActive || GameplayUI.GameIsPaused) return;
             EnsureLoaded();
             if (_waypoints.Count == 0) return;
